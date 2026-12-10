@@ -1,0 +1,2872 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Documentary Video Player</title>
+<style>
+:root {
+  --artifact-background: #07080a;
+  --artifact-primary-brand: #ef4444;
+  --artifact-text-primary: #f5f7fa;
+  --artifact-text-secondary: #8e96a4;
+  --artifact-film: #0d0e11;
+  --artifact-film-panel: #17191f;
+  --artifact-film-text: #f5f7fa;
+  --artifact-film-muted: #8e96a4;
+  --artifact-film-line: #282c35;
+  --artifact-film-accent: #ef4444;
+  --artifact-film-green: #10b981;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--artifact-background);
+  color: var(--artifact-text-primary);
+  font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+}
+main { max-width: 1152px; margin: auto; padding: 24px; }
+.stage {
+  position: relative;
+  aspect-ratio: 16/9;
+  background: var(--artifact-film);
+  color: var(--artifact-film-text);
+  overflow: hidden;
+  border-radius: 10px;
+  border: 1px solid var(--artifact-film-line);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.75);
+}
+canvas#film { width: 100%; height: 100%; display: block; cursor: pointer; }
+.drop {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  font-size: 22px; font-weight: 700; letter-spacing: 0.04em;
+  color: var(--artifact-film-text);
+  background: rgba(13, 14, 17, 0.82);
+  border: 2px dashed var(--artifact-film-accent);
+  border-radius: 10px;
+  opacity: 0; pointer-events: none; transition: opacity 0.15s ease;
+}
+.stage.dragging .drop { opacity: 1; }
+.timeline {
+  display: block; width: 100%; height: 76px; margin-top: 14px;
+  border-radius: 6px; border: 1px solid var(--artifact-film-line);
+  background: var(--artifact-film-panel); cursor: pointer; touch-action: none;
+}
+.timeline:focus-visible, canvas#film:focus-visible { outline: 2px solid var(--artifact-primary-brand); outline-offset: 2px; }
+.waveform-editor { margin-top: 8px; padding: 10px 12px 12px; border: 1px solid var(--artifact-film-line); border-radius: 6px; background: var(--artifact-film-panel); }
+.waveform-heading, .event-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--artifact-film-muted); font-size: 11px; }
+.waveform-heading { margin-bottom: 6px; }
+.waveform { display: block; width: 100%; height: 54px; cursor: crosshair; touch-action: none; }
+.event-toolbar { margin-top: 7px; justify-content: flex-start; flex-wrap: wrap; }
+.event-list { display: grid; gap: 6px; margin-top: 8px; }
+.event-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.event-row select, .event-row input { font: inherit; font-size: 12px; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--artifact-film-line); background: var(--artifact-film); color: var(--artifact-text-primary); }
+.event-row input { min-width: 180px; flex: 1; }
+.event-row .event-time { color: var(--artifact-film-muted); font: 11px Consolas, monospace; min-width: 46px; }
+.event-coordinate { display: inline-flex; align-items: center; gap: 4px; color: var(--artifact-film-muted); font-size: 10px; }
+.event-coordinate input { width: 52px; min-width: 52px; }
+.event-row .event-delete { padding: 5px 9px; }
+
+.controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.panel { padding-top: 12px; border-top: 1px solid var(--artifact-film-line); }
+.group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+button.ghost {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  border: 1px solid var(--artifact-film-line);
+  border-radius: 6px;
+  padding: 9px 13px;
+  background: var(--artifact-film-panel);
+  color: var(--artifact-text-primary);
+  transition: border-color 0.15s ease, opacity 0.15s ease;
+}
+button.ghost:hover { border-color: var(--artifact-primary-brand); }
+button.ghost[aria-pressed="true"] { border-color: var(--artifact-film-green); color: var(--artifact-film-green); }
+button.ghost.armed { border-color: var(--artifact-primary-brand); color: var(--artifact-primary-brand); }
+button.ghost:disabled, select:disabled, input:disabled { cursor: not-allowed; opacity: .45; }
+button.primary {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  border: 1px solid var(--artifact-primary-brand);
+  border-radius: 6px;
+  padding: 10px 18px;
+  background: var(--artifact-primary-brand);
+  color: #ffffff;
+  transition: opacity 0.15s ease;
+}
+button.primary:hover { opacity: 0.92; }
+button.primary:disabled { cursor: wait; opacity: .55; }
+.field { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--artifact-text-secondary); }
+.field input[type="number"], .field select {
+  font: inherit; font-size: 12px; width: 76px; padding: 6px 8px; border-radius: 6px;
+  border: 1px solid var(--artifact-film-line); background: var(--artifact-film-panel); color: var(--artifact-text-primary);
+}
+.field select { width: auto; }
+select.sel { font: inherit; font-size: 12px; padding: 8px; border-radius: 6px; border: 1px solid var(--artifact-film-line); background: var(--artifact-film-panel); color: var(--artifact-text-primary); }
+.field input[type="range"], .field input[type="checkbox"] { accent-color: var(--artifact-primary-brand); }
+.clock { font: 600 12px/1 Consolas, "SF Mono", monospace; color: var(--artifact-text-secondary); margin-left: 6px; }
+.status { font-size: 12px; color: var(--artifact-text-secondary); margin-top: 10px; min-height: 1.55em; }
+.hint { font-size: 11px; color: var(--artifact-text-secondary); opacity: .8; margin-top: 4px; }
+@media print {
+  @page { size: auto !important; }
+  body { background: #fff; color: #000; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  main { max-width: 100% !important; padding: 0; }
+  .stage { box-shadow: none; break-inside: avoid; }
+  .controls, .timeline, .waveform-editor, .status, .hint { display: none !important; }
+}
+@media screen and (max-width: 700px) {
+  main { padding: 14px; }
+  .group { width: 100%; }
+  button.primary { width: 100%; }
+}
+</style>
+<script>
+(() => {
+  const films = Array.from({ length: 30 }, (_, i) => `in${i + 1}.js`);
+  const audios = Array.from({ length: 30 }, (_, i) => `au${i + 1}.m4a`);
+  const storageKey = `docfilm-selection:${location.pathname}`;
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(storageKey) || '{}') || {}; } catch (e) {}
+  const params = new URLSearchParams(location.search);
+  const film = films.includes(params.get('film')) ? params.get('film') : (films.includes(saved.film) ? saved.film : films[0]);
+  const audio = audios.includes(params.get('audio')) ? params.get('audio') : (audios.includes(saved.audio) ? saved.audio : audios[0]);
+  const url = new URL(location.href);
+  url.searchParams.set('film', film);
+  url.searchParams.set('audio', audio);
+  if (url.href !== location.href) { try { history.replaceState(null, '', url); } catch (e) {} }
+  saved = { film, audio };
+  try { localStorage.setItem(storageKey, JSON.stringify(saved)); } catch (e) {}
+  document.addEventListener('change', event => {
+    if (event.target.id === 'filmFile' && films.includes(event.target.value)) saved.film = event.target.value;
+    else if (event.target.id === 'audioTrack' && audios.includes(event.target.value)) saved.audio = event.target.value;
+    else return;
+    try { localStorage.setItem(storageKey, JSON.stringify(saved)); } catch (e) {}
+  }, true);
+})();
+</script>
+</head>
+<body>
+<main data-glean-id="player">
+  <section aria-label="Animated documentary explainer film">
+    <div class="stage" id="stage" data-glean-id="film-stage">
+      <canvas id="film" width="1920" height="1080" tabindex="0" role="button" aria-label="Documentary film. Click or press space to pause or play."></canvas>
+      <div class="drop" aria-hidden="true">Drop audio file to sync</div>
+    </div>
+    <canvas id="timeline" class="timeline" data-glean-id="timeline" tabindex="0" role="slider" aria-label="Scene timeline. Drag green intro and outro markers or red scene markers to retime." aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"></canvas>
+    <div class="waveform-editor">
+      <div class="waveform-heading"><span>Audio waveform &amp; security events</span><span>Drag event markers to move them in time</span></div>
+      <canvas id="waveform" class="waveform" tabindex="0" aria-label="Audio waveform. Drag security event markers to change their timing."></canvas>
+      <div class="event-toolbar"><button type="button" class="ghost" id="addEvent">＋ Add event at playhead</button><span class="hint">20×20 X/Y position · 2.8 seconds · audio ping.</span></div>
+      <div id="eventList" class="event-list" aria-live="polite"></div>
+    </div>
+
+    <div class="controls" data-glean-id="transport">
+      <div class="group">
+        <button type="button" class="ghost" id="prev" aria-label="Previous chapter">⏮ Prev</button>
+        <button type="button" class="ghost" id="play" aria-label="Pause">❚❚ Pause</button>
+        <button type="button" class="ghost" id="next" aria-label="Next chapter">Next ⏭</button>
+        <button type="button" class="ghost" id="restart" aria-label="Restart from the beginning">↺ Restart</button>
+        <span id="clock" class="clock">0:00.0 / 0:00.0</span>
+      </div>
+      <div class="group">
+        <select id="thumbSize" class="sel" aria-label="Thumbnail size"><option value="1920" selected>1920×1080 PNG</option><option value="3840">3840×2160 PNG</option><option value="1280">1280×720 JPG (YouTube)</option></select>
+        <button type="button" class="ghost" id="thumb" data-glean-id="thumbnail-button" title="Downloads the current frame as a re-rendered, relit and color-graded thumbnail">🖼 Thumbnail</button>
+        <button type="button" class="primary" id="export">Render &amp; Download .MP4</button>
+      </div>
+    </div>
+
+
+    
+    <div class="controls panel" role="group" aria-label="Audio and sync" data-glean-id="audio-sync">
+
+      <div class="group">
+  <label class="field">Film
+    <select id="filmFile" class="sel" aria-label="Choose film"></select>
+  </label>
+  <label class="field">Audio
+    <select id="audioTrack" class="sel" aria-label="Choose narration audio">
+    </select>
+  </label>
+  <span id="audioName" class="field">Loading narration…</span>
+</div>
+
+      <div class="group">
+        <label class="field">Vol <input type="range" id="volume" min="0" max="1" step="0.1" value="1" aria-label="Playback volume"></label>
+        <button type="button" class="ghost" id="mute" aria-pressed="false" aria-label="Mute playback">🔊</button>
+        <button type="button" class="ghost" id="studio" aria-pressed="true" data-glean-id="studio-voice" title="Gentle, adaptive vocal polish: level, low-cut, small tone fixes, de-ess, light leveling. Applied to playback and the MP4. Click to compare with the original.">✦ Studio Voice</button>
+      </div>
+    </div>
+
+    <div class="controls panel" role="group" aria-label="Background music" data-glean-id="music">
+      <div class="group">
+        <span class="field">Soundtrack</span>
+        <button type="button" class="ghost" id="musicAmbient" aria-pressed="false">Cinematic Drive</button>
+        <button type="button" class="ghost" id="musicInvestigative" aria-pressed="true">Investigative Pulse</button>
+        <button type="button" class="ghost" id="musicOff" aria-pressed="false">Off</button>
+      </div>
+      <div class="group">
+        <label class="field">Music level <input type="range" id="musicVolume" min="0" max="0.8" step="0.1" value="0.8" aria-label="Background music level"></label>
+      </div>
+    </div>
+
+    <div id="status" class="status" role="status" aria-live="polite">Narration loads automatically · 🖼 Thumbnail saves the current frame.</div>
+    <div class="hint">Keys: Space/Enter play · ←/→ chapter · Pause on any frame, then 🖼 Thumbnail to save it</div>
+  </section>
+</main>
+
+
+
+
+
+
+
+
+
+
+<!-- FILM CONTENT — optional inline insert.
+     Default: keep this block empty and place in1.js through in30.js as needed
+     in II_inserts/ beside this HTML. The Film picker selects the file.
+     For a single embedded film, paste the contents of ONE insert below as plain
+     JavaScript. An inline scenes array takes precedence and disables the picker.
+     Required: const scenes = [{ short: 'Title', head: 'Heading', sub: 'Caption',
+       weight: 1, draw(elapsedSeconds, entranceProgress, S) { /* use S.ctx */ } }];
+     Optional: const FILM = { file: 'unique-film-id', title: 'Film title' };
+     Optional: set FILM.intro.useDefault to true for the built-in intro, or provide
+     function renderIntro(time, duration, S) {} for a custom intro.
+     Optional: function renderOutro(time, duration, S) {}.
+     Keep these declarations at script top level so the player can read them. -->
+<script id="film-content">
+// Paste film JavaScript here.
+</script>
+<!-- END FILM CONTENT -->
+
+<script>
+(() => {
+  const files = Array.from({ length: 30 }, (_, i) => `in${i + 1}.js`);
+  const picker = document.getElementById('filmFile');
+  const params = new URLSearchParams(location.search);
+
+  files.forEach(file => {
+    const option = document.createElement('option');
+    option.value = file;
+    option.textContent = file;
+    picker.append(option);
+  });
+
+  const requested = params.get('film');
+  const selected = files.includes(requested) ? requested : files[0];
+  picker.value = selected;
+
+  picker.addEventListener('change', () => {
+    const url = new URL(location.href);
+    url.searchParams.set('film', picker.value);
+    location.href = url;
+  });
+
+  if (typeof scenes !== 'undefined' && Array.isArray(scenes)) {
+    picker.replaceChildren(new Option('Embedded film', 'inline'));
+    picker.disabled = true;
+    return;
+  }
+  window.filmInsertReady = new Promise(resolve => {
+    const script = document.createElement('script');
+    script.src = 'II_inserts/' + selected;
+    script.onload = () => resolve('');
+    script.onerror = () => resolve('Could not load II_inserts/' + selected);
+    document.head.appendChild(script);
+  });
+})();
+</script> 
+
+
+
+
+
+<!-- ═══ FRAMEWORK — fixed engine, never edit or regenerate ═══ -->
+<script id="film-framework">
+(async () => {
+'use strict';
+const insertError = await window.filmInsertReady;
+/* =====================================================================
+   DOCUMENTARY PLAYER FRAMEWORK — fixed engine. Keep outside the replaceable
+   video-content block. It reads FILM, renderIntro, renderOutro, and scenes.
+   ===================================================================== */
+const SCENE_DURATION = 32.0;  // 2-second title card plus approximately 30 seconds of art without audio
+const FLASH_DURATION = 2.0;   // title card at the start of every scene
+const MIN_SCENE = 2.5;        // shortest scene allowed when retiming
+const AUDIO_TAIL = 0.8;       // seconds of picture after the narration ends
+const THUMB_SS = 2;           // thumbnail supersampling (renders at 3840x2160)
+const OUTPUT_FPS = 60;
+const OUTPUT_BITRATE = 20000000;
+
+// ---------- Safe access to the FILM CONTENT block ----------
+const safeGet = (fn, fb) => { try { const v = fn(); return v === undefined ? fb : v; } catch (e) { return fb; } };
+const FILM_CFG = safeGet(() => FILM, null) || {};
+let SCENES = safeGet(() => scenes, null);
+const CUSTOM_INTRO_FN = safeGet(() => renderIntro, null);
+function renderDefaultIntro(t, dur, S) {
+  const { ctx, C } = S;
+  const cx = 960, cy = 415;
+  const u = S.clamp(t / Math.max(0.001, dur));
+  const phase = (a, b) => S.seg(u, a, b);
+  const resolve = phase(0.46, 0.72);
+  const signal = S.mix(C.accent, C.green, resolve);
+  const silver = S.mix(C.muted, C.text, 0.68);
+
+  ctx.save();
+  try {
+    ctx.translate(0, 100);
+    ctx.globalAlpha *= phase(0, 0.045);
+    // A soft pool of light gives the incoming traces a common destination.
+    const light = ctx.createRadialGradient(cx, cy, 32, cx, cy, 480);
+    light.addColorStop(0, S.alpha(signal, 0.13));
+    light.addColorStop(1, S.alpha(signal, 0));
+    ctx.fillStyle = light;
+    ctx.fillRect(cx - 480, cy - 480, 960, 960);
+    const grid = S.alpha(C.muted, 0.13 * phase(0.01, 0.14));
+    ctx.beginPath();
+    for (let x = 300; x <= 1620; x += 110) {
+      ctx.moveTo(x, 180); ctx.lineTo(x, 660);
+    }
+    for (let y = 180; y <= 660; y += 80) {
+      ctx.moveTo(300, y); ctx.lineTo(1620, y);
+    }
+    ctx.setLineDash([2, 12]);
+    ctx.strokeStyle = grid;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Each packet follows the illuminated length of its own two-leg trace.
+    const trace = (x, y, bend, endX, endY, delay) => {
+      const k = phase(delay, delay + 0.26);
+      if (k <= 0) return;
+      const first = Math.abs(bend - x);
+      const distance = first + Math.hypot(endX - bend, endY - y);
+      const travel = k * distance;
+      const leg = S.clamp((travel - first) / (distance - first));
+      const px = travel < first ? x + Math.sign(bend - x) * travel : S.lerp(bend, endX, leg);
+      const py = S.lerp(y, endY, leg);
+      const ink = S.alpha(signal, 0.7 - 0.36 * resolve);
+      S.line(x, y, bend, y, C.line, 2);
+      S.line(bend, y, endX, endY, C.line, 2);
+      S.line(x, y, travel < first ? px : bend, y, ink, 2);
+      if (travel > first) S.line(bend, y, px, py, ink, 2);
+      S.circle(x, y, 6, C.film, S.alpha(silver, 0.8 * k), 2);
+      S.dot(px, py, k < 1 ? 5 : 3, k < 1 ? silver : signal);
+    };
+    trace(335, 260, 610, 773, 343, 0.035);
+    trace(1585, 260, 1310, 1147, 343, 0.065);
+    trace(400, 580, 610, 773, 487, 0.095);
+    trace(1520, 580, 1310, 1147, 487, 0.125);
+    trace(960, 132, 960, 960, 214, 0.15);
+
+    const build = phase(0.14, 0.44);
+    if (build > 0) {
+      S.circle(cx, cy, 200, C.film, S.alpha(C.line, build), 2);
+      for (let i = 0; i < 3; i++) {
+        const radius = 163 + i * 18;
+        const turn = (i % 2 ? -1 : 1) * (1 - phase(0.19, 0.60)) * (0.46 + i * 0.22);
+        const color = S.alpha(i === 1 ? silver : signal, build * [0.88, 0.34, 0.62][i]);
+        for (let j = 0; j < 4; j++) {
+          const a = turn + j * Math.PI / 2 + 0.09;
+          S.arc(cx, cy, radius, a, a + 1.39 * build, color, i === 0 ? 4 : 2);
+        }
+      }
+    }
+    const shield = phase(0.29, 0.55);
+    if (shield > 0) {
+      const r = 142 + 9 * (1 - shield);
+      S.shield(cx, cy, r, S.alpha(signal, shield), S.alpha(C.panel, shield), 4);
+      S.shield(cx, cy, r - 12, S.alpha(silver, 0.22 * shield), null, 1.5);
+    }
+    const lock = phase(0.43, 0.64);
+    if (lock > 0) {
+      ctx.save();
+      ctx.globalAlpha *= lock;
+      S.lockIcon(cx, cy - 5 + 9 * (1 - lock), 1.52, silver);
+      ctx.restore();
+    }
+    const wave = phase(0.60, 0.81);
+    if (wave > 0 && wave < 1) {
+      S.circle(cx, cy, 201 + 72 * wave, null, S.alpha(C.green, 0.66 * (1 - wave)), 3);
+    }
+
+    const badge = phase(0.61, 0.79);
+    if (badge > 0) {
+      ctx.globalAlpha *= badge;
+      const y = 687 + 10 * (1 - badge);
+      S.box(cx - 213, y - 25, 426, 50, C.panel, C.line, 25, 2);
+      S.line(cx + 20, y - 12, cx + 20, y + 12, C.line, 2);
+      S.text('SECURE SYSTEM', cx - 96, y + 7, 20, silver, 600, true, 'center');
+      S.dot(cx + 48, y, 5, C.green, C.green);
+      S.text('VERIFIED', cx + 124, y + 7, 20, C.green, 700, true, 'center');
+    }
+  } finally {
+    ctx.restore();
+  }
+}
+
+const INTRO_FN = typeof CUSTOM_INTRO_FN === 'function' ? CUSTOM_INTRO_FN : (FILM_CFG.intro && FILM_CFG.intro.useDefault === true ? renderDefaultIntro : null);
+let contentError = null;
+if (!Array.isArray(SCENES) || !SCENES.length) {
+  contentError = insertError || 'The FILM CONTENT block is missing or contains an error — open the browser console (F12) for details.';
+  SCENES = [{ short: 'FILM CONTENT MISSING', head: 'Paste the film content block.', sub: 'Replace everything between the FILM CONTENT markers.', badge: 'SETUP', badgeColor: 'accent', layout: 'center-hero', weight: 1 }];
+}
+const SCENE_COUNT = SCENES.length;
+const FILE_BASE = (String(FILM_CFG.file || 'documentary').replace(/[^\w\-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60)) || 'documentary';
+const FILM_TITLE = String(FILM_CFG.title || 'Documentary');
+const INTRO_CFG = Object.assign({ enabled: true, duration: 6.0, tagline: '' }, FILM_CFG.intro || {});
+const OUTRO_CFG = Object.assign({ enabled: true, duration: 6.0 }, FILM_CFG.outro || {});
+const HAS_INTRO = typeof INTRO_FN === 'function';
+const INTRO_LEN = Math.max(1.5, Number(INTRO_CFG.duration) || 6.0);
+const OUTRO_FN = safeGet(() => renderOutro, null);
+const OUTRO_LEN = OUTRO_CFG.enabled === false || typeof OUTRO_FN !== 'function' ? 0 : Math.max(1.5, Number(OUTRO_CFG.duration) || 6.0);
+let OUTRO_DUR = OUTRO_LEN;
+const STORE_KEY = 'docfilm:' + FILE_BASE;
+
+let introOn = HAS_INTRO && INTRO_CFG.enabled !== false, INTRO_DUR = introOn ? INTRO_LEN : 0;
+let isPlaying = true, lastWallTime = performance.now() / 1000, timeline = 0, lastStateSave = 0, sessionReady = true;
+let recording = false, recordStart = 0, recorder = null, recordTimer = null, activeStream = null;
+// let scrubbing = false, dragMarker = -1, draggingEvent = -1, securityEvents = [];
+let scrubbing = false, dragMarker = -1, draggingEvent = -1,
+securityEvents = [
+  {type:'threat', text:'THREAT DETECTED', start:1, x:18, y:18},
+  {type:'notice', text:'SECURITY NOTICE', start:2, x:3, y:4},
+  {type:'verified', text:'CONNECTION VERIFIED', start:6, x:18, y:3}
+];
+let pingedEventStarts = new WeakMap();
+const loopOn = true, reactOn = true, audioOffset = 0;
+let voiceLevel = 0, peaks = null, thumbMode = false;
+let audioCtx = null, voiceSource = null, speakerGain = null, analyser = null, recordDest = null, levelBuf = null, pingBus = null, musicBus = null;
+const MUSIC_BPM=108, MUSIC_BEAT=60/MUSIC_BPM, MUSIC_LOOP_DURATION=MUSIC_BEAT*16;
+let musicMode = 'off', musicVolume = 0.5, musicBedGain = null, musicBedSource = null, musicBedMode = 'off', musicBuffers = {ambient:null,investigative:null};
+let audioReady = false, audioName = '', audioDur = 0, audioURL = null, volume = 1, muted = false;
+let audioAnchor = 0;
+let cues = [], DURATION = 0;
+const drawErrors = {};
+const voice = new Audio(); voice.preload = 'auto';
+const $ = id => document.getElementById(id);
+const canvas = $('film'), mainCtx = canvas.getContext('2d', { alpha: false });
+let ctx = mainCtx;
+const tl = $('timeline'), tctx = tl.getContext('2d');
+const wf = $('waveform'), wfctx = wf.getContext('2d');
+const EVENT_DURATION = 2.8;
+const EVENT_TYPES = { threat:{label:'Threat alert · red',color:'#ef4444',text:'THREAT DETECTED'}, verified:{label:'Verified · green',color:'#10b981',text:'CONNECTION VERIFIED'}, notice:{label:'System notice · amber',color:'#f59e0b',text:'SECURITY NOTICE'} };
+const DEFAULT_SECURITY_EVENTS = [
+  {type:'threat', text:'THREAT DETECTED', start:1, x:18, y:18},
+  {type:'notice', text:'SECURITY NOTICE', start:2, x:3, y:4},
+  {type:'verified', text:'CONNECTION VERIFIED', start:5, x:18, y:3}
+];
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const lerp = (a, b, k) => a + (b - a) * k;
+const bez = (p0, p1, p2, k) => (1 - k) * (1 - k) * p0 + 2 * (1 - k) * k * p1 + k * k * p2;
+const easeOutCubic = x => 1 - Math.pow(1 - clamp(x), 3);
+const easeInOutCubic = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+const status = msg => { $('status').textContent = msg; };
+const fmt = t => { t = Math.max(0, t || 0); const m = Math.floor(t / 60); return `${m}:${(t - m * 60).toFixed(1).padStart(4, '0')}`; };
+
+document.title = `${FILM_TITLE} | Video Player`;
+canvas.setAttribute('aria-label', `${FILM_TITLE}. Click or press space to pause or play.`);
+
+// ---------- Palette ----------
+const palette = {}, C = {};
+function hexRgb(c){ const m = /^#?([0-9a-f]{6})$/i.exec(String(c).trim()); if(!m) return null; const n = parseInt(m[1], 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
+function alpha(c, a){ const v = hexRgb(c); return v ? `rgba(${v[0]},${v[1]},${v[2]},${clamp(a)})` : c; }
+function mix(c1, c2, k){ const a = hexRgb(c1), b = hexRgb(c2); k = clamp(k); if(!a || !b) return k < .5 ? c1 : c2; const h = x => Math.round(x).toString(16).padStart(2, '0'); return '#' + h(lerp(a[0], b[0], k)) + h(lerp(a[1], b[1], k)) + h(lerp(a[2], b[2], k)); }
+function readPalette(){
+  const s = getComputedStyle(document.documentElement);
+  ['film','film-panel','film-text','film-muted','film-line','film-accent','film-green'].forEach(k => palette[k] = s.getPropertyValue('--artifact-' + k).trim());
+  Object.assign(C, { film: palette['film'], panel: palette['film-panel'], line: palette['film-line'], text: palette['film-text'], muted: palette['film-muted'], accent: palette['film-accent'], green: palette['film-green'] });
+}
+readPalette();
+
+// ---------- Drawing primitives (glow reacts to the narration; boosted for thumbnails) ----------
+function glow(color, blur=24){ctx.shadowColor=color;ctx.shadowBlur=blur*(thumbMode?THUMB_SS*1.5:1+(reactOn?voiceLevel*1.4:0))}
+function noGlow(){ctx.shadowColor='transparent';ctx.shadowBlur=0}
+function text(str,x,y,size=26,color=palette['film-text'],weight=500,mono=false,align='left'){ctx.save();ctx.textAlign=align;ctx.fillStyle=color;ctx.font=`${weight} ${size}px ${mono?'Consolas, "SF Mono", monospace':'"Segoe UI", Roboto, Arial, sans-serif'}`;ctx.fillText(str,x,y);ctx.restore()}
+function box(x,y,w,h,fill=palette['film-panel'],stroke=palette['film-line'],r=16,lineWidth=2,glowCol=null){ctx.save();if(glowCol)glow(glowCol,22);ctx.beginPath();ctx.roundRect(x,y,w,h,r);if(fill){ctx.fillStyle=fill;ctx.fill()}noGlow();if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=lineWidth;ctx.stroke()}ctx.restore()}
+function line(x1,y1,x2,y2,color=palette['film-line'],width=3,dash=null,glowCol=null){ctx.save();if(glowCol)glow(glowCol,16);ctx.beginPath();if(dash)ctx.setLineDash(dash);ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();ctx.restore()}
+function dot(x,y,r=7,color=palette['film-accent'],glowCol=null){if(r<=0)return;ctx.save();if(glowCol)glow(glowCol,18);ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fillStyle=color;ctx.fill();ctx.restore()}
+function circle(x,y,r,fill=null,stroke=palette['film-line'],width=3,glowCol=null){if(r<=0)return;ctx.save();if(glowCol)glow(glowCol,22);ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);if(fill){ctx.fillStyle=fill;ctx.fill()}if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=width;ctx.stroke()}ctx.restore()}
+function ring(x,y,r,progress,color=palette['film-green'],width=12,glowCol=null){ctx.save();if(glowCol)glow(glowCol,20);ctx.lineCap='round';ctx.beginPath();ctx.arc(x,y,r,-Math.PI/2,-Math.PI/2+Math.PI*2*clamp(progress));ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();ctx.restore()}
+function arc(x,y,r,a0,a1,color=palette['film-line'],width=4,glowCol=null){ctx.save();if(glowCol)glow(glowCol,18);ctx.lineCap='round';ctx.beginPath();ctx.arc(x,y,r,a0,a1);ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();ctx.restore()}
+function shield(cx,cy,r,stroke=palette['film-green'],fill=palette['film-panel'],width=4,glowCol=null){ctx.save();if(glowCol)glow(glowCol,26);ctx.beginPath();ctx.moveTo(cx,cy-r);ctx.lineTo(cx+r*.82,cy-r*.52);ctx.quadraticCurveTo(cx+r*.82,cy+r*.48,cx,cy+r);ctx.quadraticCurveTo(cx-r*.82,cy+r*.48,cx-r*.82,cy-r*.52);ctx.closePath();if(fill){ctx.fillStyle=fill;ctx.fill()}if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=width;ctx.stroke()}ctx.restore()}
+function lockIcon(cx,cy,s=1,color=palette['film-green']){ctx.save();glow(color,18);ctx.strokeStyle=color;ctx.lineWidth=4*s;ctx.beginPath();ctx.arc(cx,cy-8*s,14*s,Math.PI,0);ctx.stroke();box(cx-22*s,cy-8*s,44*s,34*s,palette['film'],color,8*s,4*s);dot(cx,cy+9*s,5*s,color);ctx.restore()}
+function packet(x1,y1,x2,y2,t,offset=0,color=palette['film-accent'],r=8){const u=((t*.55+offset)%1+1)%1;dot(x1+(x2-x1)*u,y1+(y2-y1)*u,r,color,color)}
+function curve(x1,y1,cx,cy,x2,y2,color=palette['film-line'],width=3,dash=null,glowCol=null,progress=1){const k=clamp(progress);if(k<=0)return;ctx.save();if(glowCol)glow(glowCol,16);if(dash)ctx.setLineDash(dash);ctx.beginPath();ctx.moveTo(x1,y1);for(let i=1;i<=48;i++){const u=k*i/48;ctx.lineTo(bez(x1,cx,x2,u),bez(y1,cy,y2,u))}ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();ctx.restore()}
+function curvePacket(x1,y1,cx,cy,x2,y2,t,offset=0,color=palette['film-accent'],r=8,speed=.55){const u=((t*speed+offset)%1+1)%1;for(let j=4;j>=1;j--){const v=Math.max(0,u-j*.025);dot(bez(x1,cx,x2,v),bez(y1,cy,y2,v),r*(1-j*.16),alpha(color,.5-j*.1))}dot(bez(x1,cx,x2,u),bez(y1,cy,y2,u),r,color,color)}
+function pill(label,x,y,w,color=palette['film-green']){box(x,y,w,52,palette['film-panel'],color,26,2,color);dot(x+26,y+26,6,color,color);text(label,x+44,y+33,19,palette['film-text'],700,true)}
+
+// ---------- Drawing kit passed to the FILM CONTENT (renderIntro + scene.draw) ----------
+const S = Object.freeze({
+  get ctx(){ return ctx; }, W: 1920, H: 1080, C,
+  get voiceLevel(){ return voiceLevel; },
+  glow, noGlow, text, box, line, dot, circle, ring, arc, shield, lockIcon, packet, curve, curvePacket, pill,
+  seg: (t, a, b) => easeOutCubic((t - a) / (b - a)),
+  clamp, lerp, bez, mix, alpha, ease: easeOutCubic, easeInOut: easeInOutCubic,
+  pulse: (t, period = 2) => .5 - .5 * Math.cos(t / period * Math.PI * 2),
+  sceneLen: i => sceneLen(i), flashFor: i => flashFor(i)
+});
+function safeDraw(key, fn){
+  ctx.save();
+  try { fn(); }
+  catch (e) {
+    if (!drawErrors[key]) { drawErrors[key] = true; console.error(e); status(`${key === 'intro' ? 'Intro' : 'Scene ' + (key + 1)} visual error: ${e.message}`); }
+  }
+  finally { ctx.restore(); }
+}
+
+// ---------- Scene timing (film time; scenes start after the intro) ----------
+function sceneAt(t){if(t<cues[0])return -1;if(OUTRO_DUR>0&&t>=DURATION-OUTRO_DUR)return SCENE_COUNT;let s=0;for(let i=1;i<SCENE_COUNT;i++)if(t>=cues[i])s=i;return s}
+function sceneStart(i){return cues[i]}
+function sceneEnd(i){return i<SCENE_COUNT-1?cues[i+1]:DURATION-OUTRO_DUR}
+function sceneLen(i){return sceneEnd(i)-sceneStart(i)}
+function flashFor(i){return Math.min(FLASH_DURATION,sceneLen(i)*0.5)}
+function audioZero(){return audioAnchor}
+function audioEnd(){return audioZero()+audioDur+AUDIO_TAIL}
+function enforceMin(){
+  cues[0]=INTRO_DUR;
+  for(let i=1;i<SCENE_COUNT;i++)cues[i]=Math.max(cues[i],cues[i-1]+MIN_SCENE);
+  DURATION=Math.max(DURATION,cues[SCENE_COUNT-1]+MIN_SCENE+OUTRO_DUR);
+}
+function setUniformTiming(save=true){
+  cues=SCENES.map((_,i)=>INTRO_DUR+i*SCENE_DURATION);
+  DURATION=INTRO_DUR+SCENE_COUNT*SCENE_DURATION+OUTRO_DUR;
+  timingChanged(save);
+}
+function fitTiming(span,save=true){
+  const weights = SCENES.map(sc => Number.isFinite(Number(sc.weight)) ? Math.max(1, Number(sc.weight)) : 1);
+  span = Math.max(span, SCENE_COUNT * MIN_SCENE);
+  const lengths = weights.slice();
+  let remaining = span, total = weights.reduce((a,b) => a+b, 0);
+  for (const i of weights.map((_,i) => i).sort((a,b) => weights[a]-weights[b])) {
+    lengths[i] = Math.max(MIN_SCENE, remaining * weights[i] / total);
+    remaining -= lengths[i];
+    total -= weights[i];
+  }
+  let acc=INTRO_DUR;
+  cues=lengths.map(length=>{const c=acc;acc+=length;return c});
+  DURATION=INTRO_DUR+span+OUTRO_DUR;
+  enforceMin();
+  timingChanged(save);
+}
+function fitToAudio(save=true){
+  if(!audioReady){status('Load an audio file first.');return}
+  fitTiming(Math.max(SCENE_COUNT*MIN_SCENE,audioEnd()-INTRO_DUR),save);
+}
+function setIntro(on){
+  if(!HAS_INTRO)return;
+  const old=INTRO_DUR;
+  introOn=on;INTRO_DUR=on?INTRO_LEN:0;
+  const d=INTRO_DUR-old;
+  cues=cues.map(c=>c+d);securityEvents.forEach(e=>e.start=Math.max(0,e.start+d));DURATION+=d;timeline=Math.max(0,timeline+d);
+  timingChanged();syncAudio();
+  status(on?`Intro on (${INTRO_LEN.toFixed(1)}s).`:'Intro off.');
+}
+function moveIntroEnd(sec){
+  const minIntro=1.5,maxIntro=SCENE_COUNT>1?cues[1]-MIN_SCENE:DURATION-OUTRO_DUR-MIN_SCENE;
+  const next=clamp(sec,minIntro,Math.max(minIntro,maxIntro));if(Math.abs(next-INTRO_DUR)<.001)return;
+  // This is one edit point: resize the intro/first-scene boundary only.
+  // Later scene cues, the total film duration, events, and audio stay fixed.
+  INTRO_DUR=next;cues[0]=next;
+  timingChanged();renderCanvasFrame(timeline);
+}
+function moveOutroStart(sec){
+  if(OUTRO_DUR<=0)return;
+  const minStart=cues[SCENE_COUNT-1]+MIN_SCENE,maxStart=DURATION-1.5;
+  const next=clamp(sec,minStart,Math.max(minStart,maxStart)),nextDur=DURATION-next;if(Math.abs(nextDur-OUTRO_DUR)<.001)return;
+  OUTRO_DUR=nextDur;securityEvents.forEach(e=>e.start=Math.min(e.start,Math.max(0,next-EVENT_DURATION)));
+  timingChanged();renderEventList();renderCanvasFrame(timeline);
+}
+function timingChanged(save=true){
+  timeline=Math.min(timeline,Math.max(0,DURATION-0.001));
+  $('export').textContent=`Render & Download ${DURATION.toFixed(1)}s .MP4${audioReady||securityEvents.length||musicMode!=='off'?' + Audio':''}`;
+  tl.setAttribute('aria-valuemax',DURATION.toFixed(1));
+  if(save)saveStore();
+  drawWaveform();
+}
+
+// ---------- Film rendering ----------
+function renderBackdrop(t){
+  ctx.fillStyle=palette['film'];
+  ctx.fillRect(0,0,1920,1080);
+  const g=ctx.createRadialGradient(960,480,80,960,540,980);
+  g.addColorStop(0,'#1a1d24');
+  g.addColorStop(0.6,'#101216');
+  g.addColorStop(1,'#090a0c');
+  ctx.fillStyle=g;
+  ctx.fillRect(0,0,1920,1080);
+}
+
+function renderTitleFlash(s, local, flash){
+  const edge = Math.min(0.28, flash / 3);
+  const fadeIn = easeOutCubic(Math.min(1, local / edge));
+  const fadeOut = local > (flash - edge) ? easeOutCubic(Math.max(0, (flash - local) / edge)) : 1;
+  const alphaV = thumbMode ? 1 : fadeIn * fadeOut;
+  const zoom = 0.94 + 0.08 * easeOutCubic(local / flash);
+  ctx.save();
+  ctx.globalAlpha = alphaV;
+  ctx.translate(960, 540);
+  ctx.scale(zoom, zoom);
+  // Header only: no "CHAPTER 01" / scene-number label
+  glow(palette['film-accent'], 28);
+  const barW = 140 * (thumbMode ? 1 : easeOutCubic(Math.min(1, local / 0.5)));
+  box(-barW / 2, -88, barW, 4, palette['film-accent'], null, 2);
+  noGlow();
+  text(String(SCENES[s].short || '').toUpperCase(), 0, 18, 92, palette['film-text'], 800, false, 'center');
+  ctx.restore();
+}
+
+function renderDocumentaryOverlay(s, slideTime){
+  const sc = SCENES[s];
+  const textP = thumbMode ? 1 : easeOutCubic(Math.min(1, Math.max(0, (slideTime - 0.35) / 0.55)));
+  const bColor = sc.badgeColor==='accent'?palette['film-accent']:palette['film-green'];
+  const layout = sc.layout || 'center-hero';
+  ctx.save();
+  ctx.globalAlpha = textP;
+  ctx.translate(0, 18 * (1 - textP));
+  if(layout === 'wide-cinema'){
+    if(sc.badge) pill(sc.badge, 140, 110, 340, bColor);
+    text(sc.head || '', 140, 235, 64, palette['film-text'], 800);
+    text(sc.sub || '', 140, 288, 26, palette['film-muted'], 400);
+  } else {
+    // Cinematic documentary lower-third
+    line(140, 825, 140, 935, bColor, 5, null, bColor);
+    text(sc.head || '', 172, 872, 56, palette['film-text'], 800);
+    text(sc.sub || '', 172, 922, 25, palette['film-muted'], 400);
+    if(sc.badge) pill(sc.badge, 1420, 855, 360, bColor);
+  }
+  ctx.restore();
+}
+
+
+// Replace the previous renderSceneMontage block with this entire block.
+const renderSceneMontage = (() => {
+  const CONFIG = {
+    DURATION: 3,
+    OVERLAP: 0.38,
+    INTENSITY: 1,
+    CAPTIONS: 'final', // 'final' or 'none'
+    SCENE_START: 0.16,
+    CYAN: '#72ffe1',
+    ACCENT: '#ff526e'
+  };
+
+  const W = 1920;
+  const H = 1080;
+
+  const sat = x => Math.max(0, Math.min(1, x));
+  const smooth = x => {
+    x = sat(x);
+    return x * x * (3 - 2 * x);
+  };
+  const easeOut = x => 1 - Math.pow(1 - sat(x), 3);
+  const hash = n => {
+    const x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+    return x - Math.floor(x);
+  };
+  const windowAt = (t, start, end, fade) =>
+    smooth((t - start) / fade) * smooth((end - t) / fade);
+
+  // To hide titles drawn inside a scene, honor these flags in draw(),
+  // or provide SCENES[i].drawMontage() without its title/caption drawing.
+  const sceneOptions = Object.freeze({
+    montage: true,
+    showTitles: false,
+    showCaptions: false
+  });
+
+  const glyphs = '01ABCDEF:/_';
+  const terminalLines = [
+    '> intercept / visual stream',
+    '0x00A0  7f 3c e1 09 b8 42',
+    '0x00B0  00 ff a7 1d 6e 93',
+    'sync :: [||||||||||||]'
+  ];
+
+  let owner;
+  let bw = 0;
+  let bh = 0;
+  let layers;
+  let captionLayer;
+  let texture;
+
+  function makeLayer(width, height) {
+    const canvas = typeof OffscreenCanvas === 'function'
+      ? new OffscreenCanvas(width, height)
+      : document.createElement('canvas');
+
+    canvas.width = width;
+    canvas.height = height;
+
+    return { canvas, context: canvas.getContext('2d') };
+  }
+
+  function ensureLayers() {
+    if (
+      owner === ctx.canvas &&
+      bw === ctx.canvas.width &&
+      bh === ctx.canvas.height
+    ) return;
+
+    owner = ctx.canvas;
+    bw = owner.width;
+    bh = owner.height;
+
+    layers = [makeLayer(bw, bh), makeLayer(bw, bh)];
+    captionLayer = null;
+
+    // Cache the atmosphere instead of rebuilding it every frame.
+    if (!texture) {
+      texture = makeLayer(960, 540);
+      const g = texture.context;
+      const shade = g.createRadialGradient(
+        480, 250, 150,
+        480, 270, 570
+      );
+
+      shade.addColorStop(0, 'rgba(0,8,12,0)');
+      shade.addColorStop(0.65, 'rgba(0,8,12,0.12)');
+      shade.addColorStop(1, 'rgba(0,5,9,0.72)');
+
+      g.fillStyle = shade;
+      g.fillRect(0, 0, 960, 540);
+
+      g.fillStyle = 'rgba(0,5,9,0.075)';
+      for (let y = 0; y < 540; y += 3) {
+        g.fillRect(0, y, 960, 1);
+      }
+    }
+  }
+
+  function setup() {
+    ctx.setTransform(bw / W, 0, 0, bh / H, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.filter = 'none';
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 0;
+  }
+
+  function snapshot(layer) {
+    layer.context.globalCompositeOperation = 'copy';
+    layer.context.drawImage(ctx.canvas, 0, 0);
+  }
+
+  // Capture complete scenes before blending, even if they clear the canvas.
+  function capture(index, progress, layer, still, opening) {
+    const fps = Number.isFinite(OUTPUT_FPS) && OUTPUT_FPS > 0
+      ? OUTPUT_FPS
+      : 30;
+
+    const active = Math.max(
+      0,
+      sceneLen(index) - flashFor(index) - 1 / fps
+    );
+
+    const sceneTime = active * (
+      CONFIG.SCENE_START + (1 - CONFIG.SCENE_START) * progress
+    );
+
+    const direction = index % 2 ? -1 : 1;
+    const move = smooth(progress);
+    const zoom = still
+      ? 1.04
+      : 1.055 + move * 0.045 + opening * 0.075;
+
+    const dx = still ? 0 : direction * (move - 0.5) * 32;
+    const dy = still ? 0 : (0.5 - move) * 14;
+
+    const scene = SCENES[index];
+    const draw = typeof scene?.drawMontage === 'function'
+      ? scene.drawMontage
+      : scene?.draw;
+
+    ctx.save();
+    try {
+      setup();
+      ctx.clearRect(0, 0, W, H);
+      ctx.fillStyle = '#02070b';
+      ctx.fillRect(0, 0, W, H);
+
+      ctx.translate(960 + dx, 460 + dy);
+      ctx.rotate(still ? 0 : direction * (move - 0.5) * 0.004);
+      ctx.scale(zoom, zoom);
+      ctx.translate(-960, -460);
+      ctx.beginPath();
+
+      if (typeof draw === 'function') {
+        safeDraw(index, () =>
+          draw.call(scene, sceneTime, 1, S, sceneOptions)
+        );
+      }
+    } finally {
+      ctx.restore();
+    }
+
+    snapshot(layer);
+    return sceneTime;
+  }
+
+  function captureCaption(index, sceneTime) {
+    if (!captionLayer) captionLayer = makeLayer(bw, bh);
+
+    ctx.save();
+    try {
+      setup();
+      ctx.clearRect(0, 0, W, H);
+      ctx.beginPath();
+      renderDocumentaryOverlay(index, sceneTime);
+    } finally {
+      ctx.restore();
+    }
+
+    snapshot(captionLayer);
+  }
+
+  function drawInterference(source, time, energy) {
+    if (energy <= 0.001) return;
+
+    const tick = Math.floor(time * 20);
+
+    ctx.save();
+    try {
+      // Displaced packet strips with cyan/crimson edge separation.
+      for (let k = 0; k < 8; k++) {
+        const seed = tick * 19 + k * 31;
+        const y = 65 + hash(seed) * (H - 160);
+        const height = 3 + hash(seed + 1) * 23;
+        const offset = (hash(seed + 2) - 0.5) * 138 * energy;
+
+        ctx.globalAlpha = 0.5 * energy;
+        ctx.drawImage(
+          source,
+          0, y * bh / H, bw, height * bh / H,
+          offset, y, W, height
+        );
+
+        ctx.globalCompositeOperation = 'screen';
+        ctx.globalAlpha = 0.34 * energy;
+        ctx.fillStyle = k % 3 ? CONFIG.CYAN : CONFIG.ACCENT;
+        ctx.fillRect(
+          hash(seed + 3) * W,
+          y + height,
+          40 + hash(seed + 4) * 240,
+          2
+        );
+        ctx.globalCompositeOperation = 'source-over';
+      }
+
+      // Keep binary fragments at the edges so the subject stays visible.
+      ctx.font = '13px ui-monospace, SFMono-Regular, Consolas, monospace';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+
+      for (let k = 0; k < 36; k++) {
+        const x = k % 2
+          ? W - 38 - hash(k + 3) * 235
+          : 26 + hash(k + 3) * 235;
+
+        const y = (
+          hash(k + 81) * H +
+          time * (28 + hash(k) * 45)
+        ) % H;
+
+        ctx.fillStyle = k % 9 ? CONFIG.CYAN : CONFIG.ACCENT;
+        ctx.globalAlpha = (0.15 + hash(k + tick) * 0.45) * energy;
+
+        ctx.fillText(
+          glyphs[Math.floor(hash(k * 13 + tick) * glyphs.length)],
+          x,
+          y
+        );
+      }
+    } finally {
+      ctx.restore();
+    }
+  }
+
+  function drawAcquisition(time, still) {
+    if (still || time >= 0.68) return;
+
+    ctx.save();
+    try {
+      // A live intercepted image opens rapidly into the full scene.
+      const reveal = easeOut(time / 0.46);
+      const halfHeight = 38 + (H / 2 - 38) * reveal;
+      const top = H / 2 - halfHeight;
+      const bottom = H / 2 + halfHeight;
+
+      ctx.fillStyle = '#02070b';
+      ctx.fillRect(0, 0, W, top);
+      ctx.fillRect(0, bottom, W, H - bottom);
+
+      const strength = 1 - smooth(time / 0.56);
+      ctx.fillStyle = CONFIG.CYAN;
+      ctx.globalAlpha = strength * 0.72;
+      ctx.fillRect(0, top, W, 2);
+      ctx.fillRect(0, bottom - 2, W, 2);
+
+      // Targeting brackets collapse onto the signal as it stabilizes.
+      const spread = 1 - easeOut(time / 0.58);
+      const left = 720 - 500 * spread;
+      const right = W - left;
+      const up = 330 - 200 * spread;
+      const down = H - up;
+
+      ctx.strokeStyle = CONFIG.CYAN;
+      ctx.lineWidth = 2;
+      ctx.globalAlpha = strength * 0.85;
+      ctx.beginPath();
+
+      for (const [x, y, sx, sy] of [
+        [left, up, 1, 1],
+        [right, up, -1, 1],
+        [left, down, 1, -1],
+        [right, down, -1, -1]
+      ]) {
+        ctx.moveTo(x, y + sy * 26);
+        ctx.lineTo(x, y);
+        ctx.lineTo(x + sx * 64, y);
+      }
+
+      ctx.stroke();
+    } finally {
+      ctx.restore();
+    }
+  }
+
+  function drawSignal(time, energy, still) {
+    ctx.save();
+    try {
+      ctx.drawImage(texture.canvas, 0, 0, W, H);
+
+      const quiet = still
+        ? 0.35
+        : smooth((CONFIG.DURATION - time) / 0.4);
+
+      const clock = still ? 0.42 : time;
+
+      // Sparse circuitry with traveling packets.
+      ctx.strokeStyle = CONFIG.CYAN;
+      ctx.lineWidth = 1;
+
+      for (let side = 0; side < 2; side++) {
+        const x = side ? W - 35 : 35;
+        const direction = side ? -1 : 1;
+
+        ctx.globalAlpha = quiet * (0.14 + energy * 0.22);
+        ctx.beginPath();
+        ctx.moveTo(x + direction * 56, 90);
+        ctx.lineTo(x, 146);
+        ctx.lineTo(x, H - 180);
+        ctx.lineTo(x + direction * 50, H - 130);
+        ctx.lineTo(x + direction * 210, H - 130);
+        ctx.stroke();
+
+        ctx.fillStyle = CONFIG.CYAN;
+        ctx.globalAlpha = quiet * 0.65;
+
+        const packetY = 150 +
+          ((clock * 0.8 + side * 0.4) % 1) * (H - 350);
+
+        ctx.fillRect(x - 1, packetY, 3, 18);
+      }
+
+      if (still) return;
+
+      // Brief terminal burst, then clear the frame.
+      const terminal =
+        windowAt(time, 0.04, 0.86, 0.12) * CONFIG.INTENSITY;
+
+      if (terminal > 0) {
+        ctx.globalAlpha = terminal * 0.7;
+        ctx.fillStyle = '#02090e';
+        ctx.fillRect(62, 100, 355, 117);
+
+        ctx.font = '15px ui-monospace, SFMono-Regular, Consolas, monospace';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.fillStyle = CONFIG.CYAN;
+
+        for (let k = 0; k < terminalLines.length; k++) {
+          const chars = Math.floor(
+            sat((time - 0.07 - k * 0.06) / 0.13) *
+            terminalLines[k].length
+          );
+
+          ctx.globalAlpha = terminal * (k === 3 ? 0.9 : 0.48);
+          ctx.fillText(
+            terminalLines[k].slice(0, chars),
+            77,
+            114 + k * 23
+          );
+        }
+      }
+
+      const scanY = (time * 530 + 130) % (H + 100) - 50;
+
+      ctx.fillStyle = CONFIG.CYAN;
+      ctx.globalAlpha = quiet * 0.045;
+      ctx.fillRect(0, scanY - 26, W, 26);
+
+      ctx.globalAlpha = quiet * (0.1 + energy * 0.12);
+      ctx.fillRect(0, scanY, W, 1);
+    } finally {
+      ctx.restore();
+    }
+  }
+
+  return function renderSceneMontage(t) {
+    const count = Math.max(
+      0,
+      Math.min(Math.floor(SCENE_COUNT), SCENES.length)
+    );
+
+    if (!count || !ctx.canvas.width || !ctx.canvas.height) return;
+
+    ensureLayers();
+
+    const still = Boolean(thumbMode);
+    const time = Number.isFinite(t)
+      ? Math.max(0, Math.min(CONFIG.DURATION, t))
+      : 0;
+
+    const shot = CONFIG.DURATION / count;
+    const overlap = shot * CONFIG.OVERLAP;
+    const index = Math.min(count - 1, Math.floor(time / shot));
+    const next = index + 1;
+    const cut = (index + 1) * shot;
+
+    const blend = !still && next < count
+      ? smooth((time - cut + overlap) / overlap)
+      : 0;
+
+    const opening = still ? 0 : 1 - easeOut(time / 0.55);
+    const finish = still ? 0 : smooth((CONFIG.DURATION - time) / 0.32);
+
+    const energy = still ? 0 : Math.min(
+      1,
+      Math.max(
+        opening * 0.88,
+        Math.pow(Math.sin(Math.PI * blend), 2) * 0.8
+      ) * CONFIG.INTENSITY
+    ) * finish;
+
+    const progressFor = n => {
+      const start = n * shot - (n > 0 ? overlap : 0);
+      return still
+        ? 1
+        : sat((time - start) / ((n + 1) * shot - start));
+    };
+
+    const sceneTime = capture(
+      index,
+      progressFor(index),
+      layers[0],
+      still,
+      opening
+    );
+
+    if (blend > 0) {
+      capture(next, progressFor(next), layers[1], false, opening);
+    }
+
+    // Only the closing scene gets a short documentary caption.
+    const captionStart = Math.max(
+      CONFIG.DURATION - 0.65,
+      (count - 1) * shot + 0.04
+    );
+    const captionEnd = CONFIG.DURATION - 0.035;
+
+    const captionAlpha =
+      !still &&
+      CONFIG.CAPTIONS === 'final' &&
+      index === count - 1 &&
+      captionEnd - captionStart >= 0.28 &&
+      typeof renderDocumentaryOverlay === 'function'
+        ? windowAt(time, captionStart, captionEnd, 0.13)
+        : 0;
+
+    if (captionAlpha > 0) {
+      captureCaption(index, sceneTime);
+    }
+
+    ctx.save();
+    try {
+      setup();
+      ctx.clearRect(0, 0, W, H);
+      ctx.fillStyle = '#02070b';
+      ctx.fillRect(0, 0, W, H);
+
+      ctx.drawImage(layers[0].canvas, 0, 0, W, H);
+
+      if (blend > 0) {
+        ctx.globalAlpha = blend;
+        ctx.drawImage(layers[1].canvas, 0, 0, W, H);
+      }
+
+      ctx.globalAlpha = 1;
+
+      drawInterference(
+        layers[blend >= 0.5 ? 1 : 0].canvas,
+        time,
+        energy
+      );
+      drawAcquisition(time, still);
+      drawSignal(time, energy, still);
+
+      if (captionAlpha > 0) {
+        ctx.globalAlpha = captionAlpha;
+        ctx.drawImage(captionLayer.canvas, 0, 0, W, H);
+      }
+    } finally {
+      ctx.restore();
+    }
+  };
+})();
+
+
+
+
+/*
+ * CURRENT BEST.
+ */
+
+
+const renderSceneMontage2 = (() => {
+  const W = 1920, H = 1080;
+  const DURATION = 3;
+  const OVERLAP = 0.32; // Fraction of each shot shared with the next.
+  const CYAN = '#61f4e3';
+  const sat = x => Math.max(0, Math.min(1, x));
+  const smooth = x => x * x * (3 - 2 * x);
+  const out = x => 1 - Math.pow(1 - x, 3);
+  let buffers, owner, bw = 0, bh = 0;
+
+  function makeBuffer(w, h) {
+    const canvas = typeof OffscreenCanvas === 'function'
+      ? new OffscreenCanvas(w, h)
+      : document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    return { canvas, context: canvas.getContext('2d') };
+  }
+
+  function ensureBuffers() {
+    const { width, height } = ctx.canvas;
+    if (!buffers || owner !== ctx.canvas || bw !== width || bh !== height) {
+      owner = ctx.canvas;
+      bw = width;
+      bh = height;
+      buffers = [makeBuffer(bw, bh), makeBuffer(bw, bh)];
+    }
+  }
+
+  function setup() {
+    ctx.setTransform(bw / W, 0, 0, bh / H, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.filter = 'none';
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 0;
+  }
+
+  // Existing scene functions draw through your shared ctx. Capture each
+  // complete scene first so its clearRect/background cannot erase a blend.
+  function capture(index, progress, buffer, still) {
+    const active = Math.max(0.001, sceneLen(index) - flashFor(index));
+    const fps = Number.isFinite(OUTPUT_FPS) && OUTPUT_FPS > 0 ? OUTPUT_FPS : 30;
+    const sceneTime = Math.max(0, active - 1 / fps) * progress;
+    const direction = index % 2 ? -1 : 1;
+    const move = smooth(progress);
+    const entry = still ? 1 : out(sat(progress / 0.18));
+    const scale = still ? 1.04 : 1.055 + 0.045 * move;
+    const dx = still ? 0 : direction * (move - 0.5) * 28;
+    const dy = still ? 0 : (0.5 - move) * 14;
+
+    ctx.save();
+    try {
+      setup();
+      ctx.clearRect(0, 0, W, H);
+      ctx.fillStyle = '#03080d';
+      ctx.fillRect(0, 0, W, H);
+      ctx.translate(960 + dx, 460 + dy);
+      ctx.rotate(still ? 0 : direction * (move - 0.5) * 0.003);
+      ctx.scale(scale, scale);
+      ctx.translate(-960, -460);
+      if (typeof SCENES[index]?.draw === 'function') {
+        safeDraw(index, () => SCENES[index].draw(sceneTime, entry, S));
+      }
+    } finally {
+      ctx.restore();
+    }
+
+    buffer.context.globalCompositeOperation = 'copy';
+    buffer.context.drawImage(ctx.canvas, 0, 0);
+    return sceneTime;
+  }
+
+  function cyberHUD(time, index, count, transition, still) {
+    ctx.save();
+    try {
+      const clock = still ? 0 : time;
+
+      // Quiet technical grid; stronger near the frame's perimeter.
+      ctx.strokeStyle = CYAN;
+      ctx.lineWidth = 1;
+      ctx.globalAlpha = 0.035;
+      ctx.beginPath();
+      for (let x = 48; x < W; x += 96) {
+        ctx.moveTo(x, 0); ctx.lineTo(x, H);
+      }
+      for (let y = 12; y < H; y += 96) {
+        ctx.moveTo(0, y); ctx.lineTo(W, y);
+      }
+      ctx.stroke();
+
+      // A soft scan band, without a full-frame flash.
+      const scanY = still ? H * 0.4 : (clock * 240) % (H + 180) - 90;
+      const scan = ctx.createLinearGradient(0, scanY - 80, 0, scanY + 40);
+      scan.addColorStop(0, 'rgba(97,244,227,0)');
+      scan.addColorStop(0.68, 'rgba(97,244,227,0.055)');
+      scan.addColorStop(1, 'rgba(97,244,227,0)');
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = scan;
+      ctx.fillRect(0, scanY - 80, W, 120);
+
+      // Corner targeting brackets, kept away from the title area.
+      ctx.strokeStyle = CYAN;
+      ctx.globalAlpha = 0.48;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (const [x, y, sx, sy] of [
+        [32, 32, 1, 1], [W - 32, 32, -1, 1],
+        [32, H - 32, 1, -1], [W - 32, H - 32, -1, -1]
+      ]) {
+        ctx.moveTo(x, y + sy * 24);
+        ctx.lineTo(x, y);
+        ctx.lineTo(x + sx * 48, y);
+      }
+      ctx.stroke();
+
+      // Small, intentionally fictional cyber-interface readout.
+      ctx.font = '500 14px ui-monospace, SFMono-Regular, Consolas, monospace';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'top';
+      ctx.globalAlpha = 0.72;
+      ctx.fillStyle = CYAN;
+      ctx.fillText('CIPHER // SIGNAL MATRIX', W - 54, 51);
+      ctx.globalAlpha = 0.42;
+      ctx.fillText(
+        `NODE ${String(index + 1).padStart(2, '0')} / ${String(count).padStart(2, '0')}  ·  ${transition > 0.01 ? 'MERGING' : 'LINKED'}`,
+        W - 54, 74
+      );
+
+      // A traveling packet on a thin circuit trace along the top edge.
+      ctx.globalAlpha = 0.22;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(72, 32);
+      ctx.lineTo(W - 120, 32);
+      ctx.lineTo(W - 104, 48);
+      ctx.stroke();
+      const packetX = 72 + (still ? 0.7 : (clock * 0.45) % 1) * (W - 192);
+      ctx.globalAlpha = 0.8;
+      ctx.fillRect(packetX, 30, 20, 3);
+    } finally {
+      ctx.restore();
+    }
+  }
+
+  return function renderSceneMontage(t) {
+    const count = Math.min(SCENE_COUNT, SCENES.length);
+    if (count < 1 || !ctx.canvas.width || !ctx.canvas.height) return;
+    ensureBuffers();
+
+    const still = Boolean(thumbMode);
+    const time = Number.isFinite(t) ? Math.max(0, Math.min(DURATION, t)) : 0;
+    const shot = DURATION / count;
+    const overlap = shot * OVERLAP;
+    const index = Math.min(count - 1, Math.floor(time / shot));
+    const next = index + 1;
+    const cut = (index + 1) * shot;
+    const blend = !still && next < count
+      ? smooth(sat((time - (cut - overlap)) / overlap))
+      : 0;
+
+    // Incoming scenes start early and continue smoothly after the cut.
+    const progressFor = n => {
+      if (still) return 1;
+      const start = n * shot - (n > 0 ? overlap : 0);
+      const end = (n + 1) * shot;
+      return sat((time - start) / (end - start));
+    };
+
+    const sceneTime = capture(index, progressFor(index), buffers[0], still);
+    const nextTime = blend > 0
+      ? capture(next, progressFor(next), buffers[1], false)
+      : 0;
+
+    ctx.save();
+    try {
+      setup();
+      ctx.clearRect(0, 0, W, H);
+      ctx.fillStyle = '#03080d';
+      ctx.fillRect(0, 0, W, H);
+      ctx.drawImage(buffers[0].canvas, 0, 0, W, H);
+
+      if (blend > 0) {
+        ctx.globalAlpha = blend;
+        ctx.drawImage(buffers[1].canvas, 0, 0, W, H);
+
+        // Brief displaced data slices make the images appear to merge.
+        // Seeded by timeline time: seeking/exporting stays repeatable.
+        const energy = Math.pow(Math.sin(Math.PI * blend), 2);
+        const seed = Math.floor(time * 18);
+        ctx.globalAlpha = 0.24 * energy;
+        for (let k = 0; k < 3; k++) {
+          const y = 140 + ((seed * 137 + k * 263) % 780);
+          const h = 3 + k * 3;
+          const offset = (k % 2 ? -1 : 1) * 22 * energy;
+          ctx.drawImage(
+            buffers[1].canvas,
+            0, y * bh / H, bw, h * bh / H,
+            offset, y, W, h
+          );
+        }
+      }
+
+      ctx.globalAlpha = 1;
+      cyberHUD(time, blend >= 0.5 ? next : index, count, blend, still);
+
+      // Render documentary text last so camera/glitch effects don't smear it.
+      ctx.save();
+      try {
+        renderDocumentaryOverlay(
+          blend >= 0.5 ? next : index,
+          blend >= 0.5 ? nextTime : sceneTime
+        );
+      } finally {
+        ctx.restore();
+      }
+    } finally {
+      ctx.restore();
+    }
+  };
+})();
+
+
+// OKAY AS BACKUP
+
+function renderSceneMontage3(t) {
+  if (SCENE_COUNT <= 0) return;
+
+  const saturate = v => Math.max(0, Math.min(1, v));
+  const smooth = v => v * v * (3 - 2 * v);
+
+  const duration = 3;
+  const shotDuration = duration / SCENE_COUNT;
+  const time = Math.max(0, Math.min(duration, t));
+  const i = Math.min(
+    SCENE_COUNT - 1,
+    Math.floor(time / shotDuration)
+  );
+
+  const localTime = time - i * shotDuration;
+  const u = thumbMode ? 1 : saturate(localTime / shotDuration);
+  const motion = smooth(u);
+
+  // Advance through this scene without entering its own flash.
+  const activeDur = Math.max(0.001, sceneLen(i) - flashFor(i));
+  const lastFrame = Math.max(0, activeDur - 1 / OUTPUT_FPS);
+  const slideTime = lastFrame * u;
+
+  // Fast arrival, followed by a slower cinematic camera move.
+  const entryDuration = Math.min(0.12, shotDuration * 0.3);
+  const entry = thumbMode ? 1 : saturate(localTime / entryDuration);
+  const p = 1 - Math.pow(1 - entry, 3);
+
+  const direction = i % 2 === 0 ? 1 : -1;
+  const impact = thumbMode ? 0 : Math.pow(1 - entry, 3);
+
+  // Overscan keeps the canvas edges covered during camera movement.
+  const scale = thumbMode
+    ? 1.04
+    : 1.045 + 0.045 * motion + 0.025 * impact;
+
+  const driftX = thumbMode ? 0 : direction * (motion - 0.5) * 24;
+  const driftY = thumbMode ? 0 : (0.5 - motion) * 12;
+  const roll = thumbMode
+    ? 0
+    : direction * (0.0018 * (1 - motion) + 0.002 * impact);
+
+  ctx.save();
+  try {
+    ctx.translate(960 + driftX, 460 + driftY);
+    ctx.rotate(roll);
+    ctx.scale(scale, scale);
+    ctx.translate(-960, -460);
+
+    // Keep cuts solid; only fade the montage's opening frame.
+    ctx.globalAlpha *= thumbMode || i > 0 ? 1 : p;
+
+    if (typeof SCENES[i].draw === "function") {
+      safeDraw(i, () => SCENES[i].draw(slideTime, p, S));
+    }
+  } finally {
+    ctx.restore();
+  }
+
+  // Keep documentary text steady while the scene moves beneath it.
+  renderDocumentaryOverlay(i, slideTime);
+
+  // Short, restrained light pulse on each cut.
+  if (!thumbMode && i > 0) {
+    const flashDuration = Math.min(0.065, shotDuration * 0.18);
+    const flash = 1 - saturate(localTime / flashDuration);
+
+    if (flash > 0) {
+      ctx.save();
+      ctx.globalAlpha *= 0.16 * flash * flash;
+      ctx.fillStyle = "#eef5ff";
+      ctx.fillRect(0, 0, 1920, 1080);
+      ctx.restore();
+    }
+  }
+}
+
+// 2. Inside renderCanvasFrame(), replace the existing
+//    if(t<INTRO_DUR){ ... } block with this.
+//    Keep the following else if and all remaining code unchanged.
+
+// Reuses the renderSceneMontage(t) helper from above.
+// Each scene's existing title-card window becomes:
+// 0.5 seconds of montage → remaining title-card time → scene.
+// Narration, scene boundaries, and total duration stay unchanged.
+
+function renderCanvasFrame(t) {
+  renderBackdrop(t);
+  const s = sceneAt(t);
+
+  if (t < INTRO_DUR) {
+    if (t >= INTRO_DUR - 3) {
+      renderSceneMontage(t - (INTRO_DUR - 3));
+    } else {
+      const introClock = Math.min(t, INTRO_LEN * .9);
+      const cam = 1 + 0.035 * Math.min(1, introClock / Math.max(0.001, INTRO_LEN));
+      ctx.save();
+      ctx.translate(960, 470);
+      ctx.scale(cam, cam);
+      ctx.translate(-960, -470);
+      safeDraw('intro', () => INTRO_FN(introClock, INTRO_LEN, S));
+      ctx.restore();
+    }
+  } else if (OUTRO_DUR > 0 && t >= DURATION - OUTRO_DUR) {
+    safeDraw('outro', () => OUTRO_FN(t - (DURATION - OUTRO_DUR), OUTRO_DUR, S));
+  } else {
+    const local = t - sceneStart(s);
+    const flash = flashFor(s);
+    const breakDur = 0.2;
+
+    if (local < breakDur) {
+      // Play the same three-second montage in half a second.
+      renderSceneMontage(local * 3 / breakDur);
+    } else if (local < flash) {
+      renderTitleFlash(s, local - breakDur, flash - breakDur);
+    } else {
+      const slideTime = local - flash;
+      const activeDur = Math.max(0.001, sceneLen(s) - flash);
+      const p = thumbMode ? 1 : easeOutCubic(Math.min(1, slideTime / 0.5));
+      const camScale = 1.0 + 0.032 * Math.min(1, slideTime / activeDur);
+
+      // Full-screen camera drift for the visual metaphor
+      ctx.save();
+      ctx.translate(960, 460);
+      ctx.scale(camScale, camScale);
+      ctx.translate(-960, -460);
+      ctx.globalAlpha = p;
+      if (typeof SCENES[s].draw === 'function') {
+        safeDraw(s, () => SCENES[s].draw(slideTime, p, S));
+      }
+      ctx.restore();
+
+      // Staggered documentary lower-third / editorial overlay
+      renderDocumentaryOverlay(s, slideTime);
+    }
+  }
+
+  drawSecurityEvent(t);
+  if (thumbMode) return; // thumbnails: no progress line
+
+  // Razor-thin bottom edge film progress bar (hidden during the intro)
+  if (s >= 0 && s < SCENE_COUNT) {
+    const span = Math.max(0.001, DURATION - INTRO_DUR - OUTRO_DUR);
+    for (let i = 0; i < SCENE_COUNT; i++) {
+      const x = (sceneStart(i) - INTRO_DUR) / span * 1920;
+      const segW = sceneLen(i) / span * 1920;
+      box(x, 1075, Math.max(1, segW - 4), 5, palette['film-line'], null, 0);
+      if (t > sceneStart(i)) {
+        const done = t >= sceneEnd(i);
+        box(
+          x, 1075,
+          Math.max(1, (segW - 4) * Math.min(1, (t - sceneStart(i)) / sceneLen(i))),
+          5,
+          done ? palette['film-green'] : palette['film-accent'],
+          null, 0
+        );
+      }
+    }
+  }
+
+  if (OUTRO_DUR > 0) {
+    const ox = Math.round((DURATION - OUTRO_DUR) / DURATION * 1920);
+    box(ox, 1075, Math.max(1, 1920 - ox - 2), 5, palette['film-green'], null, 0);
+  }
+
+  if (contentError) {
+    text('⚠ ' + contentError, 960, 1010, 24, palette['film-accent'], 600, false, 'center');
+  }
+
+  // No paused-state overlay: when paused, the frame simply freezes.
+}
+
+function renderCanvasFrame1(t){
+  renderBackdrop(t);
+  const s=sceneAt(t);
+if (t < INTRO_DUR) {
+  if (t >= INTRO_DUR - 3) {
+    renderSceneMontage(t - (INTRO_DUR - 3));
+  } else {
+    const introClock = Math.min(t, INTRO_LEN * .9);
+    const cam = 1 + 0.035 * Math.min(1, introClock / Math.max(0.001, INTRO_LEN));
+    ctx.save();
+    ctx.translate(960, 470);
+    ctx.scale(cam, cam);
+    ctx.translate(-960, -470);
+    safeDraw('intro', () => INTRO_FN(introClock, INTRO_LEN, S));
+    ctx.restore();
+  }
+  } else if(OUTRO_DUR>0&&t>=DURATION-OUTRO_DUR){
+    safeDraw('outro',()=>OUTRO_FN(t-(DURATION-OUTRO_DUR),OUTRO_DUR,S));
+  } else {
+    const local=t-sceneStart(s),flash=flashFor(s);
+    if(local < flash){
+      renderTitleFlash(s, local, flash);
+    } else {
+      const slideTime = local - flash;
+      const activeDur = Math.max(0.001, sceneLen(s) - flash);
+      const p = thumbMode ? 1 : easeOutCubic(Math.min(1, slideTime / 0.5));
+      const camScale = 1.0 + 0.032 * Math.min(1, slideTime / activeDur);
+      // Full-screen camera drift for the visual metaphor
+      ctx.save();
+      ctx.translate(960, 460);
+      ctx.scale(camScale, camScale);
+      ctx.translate(-960, -460);
+      ctx.globalAlpha = p;
+      if(typeof SCENES[s].draw==='function')safeDraw(s,()=>SCENES[s].draw(slideTime,p,S));
+      ctx.restore();
+      // Staggered documentary lower-third / editorial overlay
+      renderDocumentaryOverlay(s, slideTime);
+    }
+  }
+  drawSecurityEvent(t);
+  if(thumbMode)return;            // thumbnails: no progress line
+  // Razor-thin bottom edge film progress bar, segments sized to each scene's real length (hidden during the intro)
+  if(s>=0&&s<SCENE_COUNT){
+    const span=Math.max(0.001,DURATION-INTRO_DUR-OUTRO_DUR);
+    for(let i=0;i<SCENE_COUNT;i++){
+      const x=(sceneStart(i)-INTRO_DUR)/span*1920, segW=sceneLen(i)/span*1920;
+      box(x,1075,Math.max(1,segW-4),5,palette['film-line'],null,0);
+      if(t>sceneStart(i)){
+        const done=t>=sceneEnd(i);
+        box(x,1075,Math.max(1,(segW-4)*Math.min(1,(t-sceneStart(i))/sceneLen(i))),5,done?palette['film-green']:palette['film-accent'],null,0);
+      }
+    }
+  }
+  if(OUTRO_DUR>0){const ox=Math.round((DURATION-OUTRO_DUR)/DURATION*1920);box(ox,1075,Math.max(1,1920-ox-2),5,palette['film-green'],null,0)}
+  if(contentError){text('⚠ '+contentError,960,1010,24,palette['film-accent'],600,false,'center')}
+  // No paused-state overlay: when paused, the frame simply freezes.
+}
+
+
+
+function renderCanvasFrame2(t){
+  renderBackdrop(t);
+  const s=sceneAt(t);
+  if(t<INTRO_DUR){
+    const introClock=Math.min(t,INTRO_LEN*.9);
+    const cam=1+0.035*Math.min(1,introClock/Math.max(0.001,INTRO_LEN));
+    ctx.save();ctx.translate(960,470);ctx.scale(cam,cam);ctx.translate(-960,-470);
+    safeDraw('intro',()=>INTRO_FN(introClock,INTRO_LEN,S));ctx.restore();
+  } else if(OUTRO_DUR>0&&t>=DURATION-OUTRO_DUR){
+    safeDraw('outro',()=>OUTRO_FN(t-(DURATION-OUTRO_DUR),OUTRO_DUR,S));
+  } else {
+    const local=t-sceneStart(s),flash=flashFor(s);
+    if(local < flash){
+      renderTitleFlash(s, local, flash);
+    } else {
+      const slideTime = local - flash;
+      const activeDur = Math.max(0.001, sceneLen(s) - flash);
+      const p = thumbMode ? 1 : easeOutCubic(Math.min(1, slideTime / 0.5));
+      const camScale = 1.0 + 0.032 * Math.min(1, slideTime / activeDur);
+      // Full-screen camera drift for the visual metaphor
+      ctx.save();
+      ctx.translate(960, 460);
+      ctx.scale(camScale, camScale);
+      ctx.translate(-960, -460);
+      ctx.globalAlpha = p;
+      if(typeof SCENES[s].draw==='function')safeDraw(s,()=>SCENES[s].draw(slideTime,p,S));
+      ctx.restore();
+      // Staggered documentary lower-third / editorial overlay
+      renderDocumentaryOverlay(s, slideTime);
+    }
+  }
+  drawSecurityEvent(t);
+  if(thumbMode)return;            // thumbnails: no progress line
+  // Razor-thin bottom edge film progress bar, segments sized to each scene's real length (hidden during the intro)
+  if(s>=0&&s<SCENE_COUNT){
+    const span=Math.max(0.001,DURATION-INTRO_DUR-OUTRO_DUR);
+    for(let i=0;i<SCENE_COUNT;i++){
+      const x=(sceneStart(i)-INTRO_DUR)/span*1920, segW=sceneLen(i)/span*1920;
+      box(x,1075,Math.max(1,segW-4),5,palette['film-line'],null,0);
+      if(t>sceneStart(i)){
+        const done=t>=sceneEnd(i);
+        box(x,1075,Math.max(1,(segW-4)*Math.min(1,(t-sceneStart(i))/sceneLen(i))),5,done?palette['film-green']:palette['film-accent'],null,0);
+      }
+    }
+  }
+  if(OUTRO_DUR>0){const ox=Math.round((DURATION-OUTRO_DUR)/DURATION*1920);box(ox,1075,Math.max(1,1920-ox-2),5,palette['film-green'],null,0)}
+  if(contentError){text('⚠ '+contentError,960,1010,24,palette['film-accent'],600,false,'center')}
+  // No paused-state overlay: when paused, the frame simply freezes.
+}
+
+
+// ---------- Timeline strip (intro band, waveform, scene markers, playhead) ----------
+function drawTimeline(){
+  const dpr=window.devicePixelRatio||1,W=tl.clientWidth||1,H=tl.clientHeight||1;
+  if(tl.width!==Math.round(W*dpr)||tl.height!==Math.round(H*dpr)){tl.width=Math.round(W*dpr);tl.height=Math.round(H*dpr)}
+  tctx.setTransform(dpr,0,0,dpr,0,0);
+  tctx.clearRect(0,0,W,H);
+  const X=t=>t/DURATION*W;
+  tctx.font='600 11px "Segoe UI", Roboto, Arial, sans-serif';
+  if(INTRO_DUR>0){
+    tctx.fillStyle=alpha(palette['film-green'],0.10);tctx.fillRect(0,0,X(INTRO_DUR),H);
+    tctx.fillStyle=palette['film-green'];if(X(INTRO_DUR)>34)tctx.fillText('Intro',6,14);
+  }
+  for(let i=0;i<SCENE_COUNT;i++){
+    const x=X(sceneStart(i)),w=X(sceneEnd(i))-x;
+    tctx.fillStyle=i%2?palette['film-panel']:'#121419';
+    tctx.fillRect(x,0,w,H);
+    tctx.fillStyle=palette['film-muted'];
+    if(w>18)tctx.fillText(String(i+1),x+6,14);
+  }
+  tctx.fillStyle='rgba(239,68,68,0.12)';
+  tctx.fillRect(0,0,X(timeline),H);
+  for(let i=1;i<SCENE_COUNT;i++){
+    const x=Math.round(X(cues[i]))+0.5;
+    tctx.strokeStyle=palette['film-accent'];tctx.lineWidth=2;
+    tctx.beginPath();tctx.moveTo(x,0);tctx.lineTo(x,H);tctx.stroke();
+    tctx.fillStyle=palette['film-accent'];
+    tctx.beginPath();tctx.roundRect(x-5,H-14,10,12,3);tctx.fill();
+  }
+  if(INTRO_DUR>0){const x=Math.round(X(INTRO_DUR))+0.5;tctx.strokeStyle=alpha(palette['film-green'],0.85);tctx.lineWidth=2;tctx.beginPath();tctx.moveTo(x,0);tctx.lineTo(x,H);tctx.stroke();tctx.fillStyle=palette['film-green'];tctx.beginPath();tctx.roundRect(x-5,H-14,10,12,3);tctx.fill()}
+  if(OUTRO_DUR>0){const start=DURATION-OUTRO_DUR,x=Math.round(X(start))+0.5;tctx.fillStyle=alpha(palette['film-green'],0.08);tctx.fillRect(X(start),0,W-X(start),H);tctx.strokeStyle=alpha(palette['film-green'],0.85);tctx.lineWidth=2;tctx.beginPath();tctx.moveTo(x,0);tctx.lineTo(x,H);tctx.stroke();tctx.fillStyle=palette['film-green'];tctx.beginPath();tctx.roundRect(x-5,H-14,10,12,3);tctx.fill();if(X(DURATION)-x>38){tctx.fillStyle=palette['film-green'];tctx.fillText('Outro',x+6,14)}}
+  const px=Math.round(X(timeline))+0.5;
+  tctx.strokeStyle=palette['film-text'];tctx.lineWidth=2;
+  tctx.beginPath();tctx.moveTo(px,0);tctx.lineTo(px,H);tctx.stroke();
+}
+let waveformCache = null;
+function waveformImage(width,height,dpr){
+  if (waveformCache && waveformCache.peaks === peaks && waveformCache.width === width &&
+      waveformCache.height === height && waveformCache.dpr === dpr) return waveformCache.image;
+  const image = makeCanvas(Math.max(1,Math.ceil(width*dpr)), Math.max(1,Math.ceil(height*dpr)));
+  const g = image.getContext('2d');
+  g.scale(dpr,dpr);
+  g.fillStyle='rgba(142,150,164,.72)';
+  const barWidth=width/peaks.length;
+  for(let i=0;i<peaks.length;i++){
+    const h=Math.max(1,peaks[i]*height*.42);
+    g.fillRect(i*barWidth,height/2-h,Math.max(1,barWidth),2*h);
+  }
+  waveformCache={peaks,width,height,dpr,image};
+  return image;
+}
+function drawWaveform(){
+  const dpr=window.devicePixelRatio||1,W=wf.clientWidth||1,H=wf.clientHeight||1;
+  if(wf.width!==Math.round(W*dpr)||wf.height!==Math.round(H*dpr)){wf.width=Math.round(W*dpr);wf.height=Math.round(H*dpr)}
+  wfctx.setTransform(dpr,0,0,dpr,0,0);wfctx.clearRect(0,0,W,H);
+  wfctx.fillStyle='#101216';wfctx.fillRect(0,0,W,H);
+  const X=t=>t/Math.max(.001,DURATION)*W,mid=H/2;
+  if(peaks){
+    const width=audioDur/Math.max(.001,DURATION)*W;
+    if(width>0) wfctx.drawImage(waveformImage(width,H,dpr),X(audioZero()),0,width,H);
+  } else {
+    wfctx.strokeStyle='rgba(142,150,164,.3)';wfctx.beginPath();wfctx.moveTo(0,mid);wfctx.lineTo(W,mid);wfctx.stroke();
+    wfctx.fillStyle='rgba(142,150,164,.8)';wfctx.font='11px "Segoe UI", Arial';wfctx.fillText(audioReady?'Waveform needs audio decoding · open this page over localhost':'Loading audio waveform…',8,14);
+  }
+  for(let i=0;i<securityEvents.length;i++){
+    const e=securityEvents[i],preset=EVENT_TYPES[e.type]||EVENT_TYPES.notice,x=X(e.start),end=X(e.start+EVENT_DURATION);
+    wfctx.fillStyle=alpha(preset.color,.16);wfctx.fillRect(x,0,Math.max(2,end-x),H);
+    wfctx.strokeStyle=preset.color;wfctx.lineWidth=2;wfctx.beginPath();wfctx.moveTo(x,2);wfctx.lineTo(x,H-2);wfctx.stroke();
+    wfctx.fillStyle=preset.color;wfctx.beginPath();wfctx.arc(x,mid,5,0,Math.PI*2);wfctx.fill();
+    if(i===draggingEvent){wfctx.strokeStyle='#ffffff';wfctx.lineWidth=1;wfctx.beginPath();wfctx.arc(x,mid,8,0,Math.PI*2);wfctx.stroke()}
+  }
+  const px=X(timeline);wfctx.strokeStyle='#f5f7fa';wfctx.lineWidth=1.5;wfctx.beginPath();wfctx.moveTo(px,0);wfctx.lineTo(px,H);wfctx.stroke();
+}
+function drawSecurityEvent(t){
+  for (const e of securityEvents) {
+    if (t >= e.start && t < e.start + EVENT_DURATION) drawEventOverlay(e,t);
+  }
+}
+function drawEventOverlay(e,t){
+  const preset=EVENT_TYPES[e.type]||EVENT_TYPES.notice;
+  const local=t-e.start,fade=Math.min(1,local/.18,(EVENT_DURATION-local)/.22);
+  if(fade<=0)return;
+  const w=680,h=88,x=clamp((clamp(e.x||3,1,20)-1)/19*(1920-w),0,1920-w),y=clamp((clamp(e.y||16,1,20)-1)/19*(1080-h),0,1080-h);
+  ctx.save();ctx.globalAlpha*=fade;
+  box(x,y,w,h,alpha(palette['film-panel'],.96),alpha(preset.color,.85),8,2,preset.color);
+  box(x, y, 6, h, preset.color, null, 8);
+  text(preset.label.replace(/ · .*/, '').toUpperCase(),x+30,y+29,14,preset.color,700,true);
+  text(String(e.text||preset.text).slice(0,56),x+30,y+67,30,palette['film-text'],800);
+  // A short visual ping radiates from the event marker as the overlay arrives.
+  if(local<.72){for(let i=0;i<2;i++){const p=S.clamp((local-i*.18)/.54);if(p>0)S.circle(x+13,y+18,5+p*24,null,alpha(preset.color,(1-p)*.72),2,preset.color)}}
+  ctx.restore();
+}
+function saveEvents(){saveStore();renderEventList();drawWaveform();renderCanvasFrame(timeline)}
+function renderEventList(){
+  const list=$('eventList');list.replaceChildren();
+  securityEvents.forEach((e,i)=>{
+    const row=document.createElement('div');row.className='event-row';
+    const type=document.createElement('select');type.setAttribute('aria-label',`Event ${i+1} style`);
+    Object.entries(EVENT_TYPES).forEach(([key,p])=>{const opt=document.createElement('option');opt.value=key;opt.textContent=p.label;type.appendChild(opt)});
+    type.value=e.type;type.onchange=()=>{e.type=type.value;e.text=EVENT_TYPES[e.type].text;saveEvents()};
+    const message=document.createElement('input');message.type='text';message.maxLength=56;message.value=e.text||'';message.setAttribute('aria-label',`Event ${i+1} text`);message.oninput=()=>{e.text=message.value;renderCanvasFrame(timeline);saveStore()};
+    const time=document.createElement('span');time.className='event-time';time.textContent=fmt(e.start);
+    const coord=(axis)=>{const label=document.createElement('label');label.className='event-coordinate';label.textContent=axis.toUpperCase();const field=document.createElement('input');field.type='number';field.min='1';field.max='20';field.step='1';field.value=e[axis]|| (axis==='x'?3:16);field.setAttribute('aria-label',`Event ${i+1} ${axis.toUpperCase()} position, 1 to 20`);field.oninput=()=>{e[axis]=clamp(Math.round(Number(field.value)||1),1,20);renderCanvasFrame(timeline);saveStore()};label.appendChild(field);return label};
+    const del=document.createElement('button');del.type='button';del.className='ghost event-delete';del.textContent='Remove';del.onclick=()=>{securityEvents.splice(i,1);saveEvents()};
+    row.append(type,message,time,coord('x'),coord('y'),del);list.appendChild(row);
+  });
+}
+function addSecurityEvent(){
+  // const type='threat',start=Math.max(INTRO_DUR,Math.min(DURATION-OUTRO_DUR-EVENT_DURATION,timeline));
+  const type='threat',start=Math.max(0,Math.min(DURATION-OUTRO_DUR-EVENT_DURATION,timeline));
+  securityEvents.push({type,text:EVENT_TYPES[type].text,start,x:3,y:16});
+  ensureAudioGraph();resumeAudioCtx();
+  securityEvents.sort((a,b)=>a.start-b.start);saveEvents();status('Security event added at the playhead. Drag its waveform marker to move it.');
+}
+function updateClock(){
+  const s=sceneAt(timeline),label=s<0?'Intro':s>=SCENE_COUNT?'Outro':`Scene ${s+1}/${SCENE_COUNT}`;
+  $('clock').textContent=`${fmt(timeline)} / ${fmt(DURATION)} · ${label}`;
+  tl.setAttribute('aria-valuenow',timeline.toFixed(1));
+  tl.setAttribute('aria-valuetext',`${fmt(timeline)}, ${label}`);
+}
+
+// ---------- Audio engine (narration is the master clock while it plays) ----------
+// ---------- Studio Voice: gentle, adaptive vocal polish (applied to playback AND the export) ----------
+// Measures the recording once, then corrects only what is clearly off. Small moves beat big ones:
+// every EQ move has a dead zone (well-recorded voices stay untouched) and is capped at ±3 dB.
+const VOICE_TARGET_DB = -19;   // active-speech RMS target (≈ -16 LUFS, the spoken-word / podcast norm)
+const VOICE_PEAK = 0.84;       // sample-peak ceiling (≈ -1.5 dBFS, safe for AAC/MP4)
+// Approximate long-term average speech spectrum, octave bands, dB relative to 1 kHz
+const LTASS = {125:1.7, 250:5.0, 500:6.8, 1000:0, 2000:-4.9, 4000:-9.1, 8000:-11.0};
+const COMP  = {threshold:-26, knee:12, ratio:2, attack:0.01, release:0.2};    // gentle leveling
+const LIMIT = {threshold:-4, knee:0, ratio:20, attack:0.002, release:0.08};    // only catches stray peaks
+const ESS   = {knee:6, ratio:3, attack:0.002, release:0.06};                   // split-band de-esser
+const STUDIO_DEFAULT = {pre:0, hp:70, mud:0, pres:0, air:0, deEss:-30, trim:1, compFix:1, limFix:1, essFix:1};
+let studioOn = true, studio = null, procGain = null, bypassGain = null, mixBus = null, studioInfo = '';
+const dbToLin = d => Math.pow(10, d / 20), linToDb = v => 20 * Math.log10(Math.max(1e-9, v));
+const r1 = v => Math.round(v * 10) / 10;
+
+function buildStudioChain(ac){
+  const n = {}, bq = (type, f, q) => { const b = ac.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; return b; };
+  n.input = ac.createGain();                       // centered mono voice (fixes one-sided or wide recordings)
+  n.input.channelCount = 1; n.input.channelCountMode = 'explicit'; n.input.channelInterpretation = 'speakers';
+  n.hp = bq('highpass', 70, 0.707);                // rumble / handling noise
+  n.mud = bq('peaking', 300, 1.0);                 // boxiness / proximity build-up
+  n.pres = bq('peaking', 3000, 0.9);               // clarity
+  n.air = ac.createBiquadFilter(); n.air.type = 'highshelf'; n.air.frequency.value = 10000;
+  // Linkwitz-Riley 4th-order crossover at 5.5 kHz: sums back flat, so the de-esser is inaudible when idle
+  n.lo1 = bq('lowpass', 5500, 0.7071); n.lo2 = bq('lowpass', 5500, 0.7071);
+  n.hi1 = bq('highpass', 5500, 0.7071); n.hi2 = bq('highpass', 5500, 0.7071);
+  n.ess = ac.createDynamicsCompressor(); n.essFix = ac.createGain(); n.sum = ac.createGain();
+  n.comp = ac.createDynamicsCompressor(); n.compFix = ac.createGain();
+  n.lim = ac.createDynamicsCompressor(); n.limFix = ac.createGain();
+  n.trim = ac.createGain();
+  n.input.connect(n.hp); n.hp.connect(n.mud); n.mud.connect(n.pres); n.pres.connect(n.air);
+  n.air.connect(n.lo1); n.lo1.connect(n.lo2); n.lo2.connect(n.sum);
+  n.air.connect(n.hi1); n.hi1.connect(n.hi2); n.hi2.connect(n.ess); n.ess.connect(n.essFix); n.essFix.connect(n.sum);
+  n.sum.connect(n.comp); n.comp.connect(n.compFix); n.compFix.connect(n.lim); n.lim.connect(n.limFix); n.limFix.connect(n.trim);
+  n.output = n.trim;
+  return n;
+}
+function setComp(c, cfg){ for(const k in cfg) c[k].value = cfg[k]; }
+function applyStudio(n, P){
+  n.input.gain.value = dbToLin(P.pre);
+  n.hp.frequency.value = P.hp;
+  n.mud.gain.value = P.mud; n.pres.gain.value = P.pres; n.air.gain.value = P.air;
+  setComp(n.ess, Object.assign({threshold: P.deEss}, ESS)); n.essFix.gain.value = P.essFix;
+  setComp(n.comp, COMP); n.compFix.gain.value = P.compFix;
+  setComp(n.lim, LIMIT); n.limFix.gain.value = P.limFix;
+  n.trim.gain.value = P.trim;
+}
+function routeStudio(instant){
+  if(!audioCtx || !procGain) return;
+  const on = studioOn && !!studio && !studioInfo.startsWith('Studio Voice unavailable'), t = audioCtx.currentTime;
+  [[procGain, on ? 1 : 0], [bypassGain, on ? 0 : 1]].forEach(([g, v]) => {
+    g.gain.cancelScheduledValues(t);
+    if(instant) g.gain.value = v; else { g.gain.setValueAtTime(g.gain.value, t); g.gain.linearRampToValueAtTime(v, t + 0.04); }
+  });
+}
+function offlineCtx(ch, len, sr){ const O = window.OfflineAudioContext || window.webkitOfflineAudioContext; return new O(ch, Math.max(1, len), sr); }
+// Web Audio compressors add automatic make-up gain; measure it with a quiet tone and cancel it,
+// so the compressors only ever turn peaks DOWN and never pump up noise.
+async function measureMakeup(cfg){
+  const sr = 32000, ac = offlineCtx(1, sr, sr), osc = ac.createOscillator(), g = ac.createGain(), c = ac.createDynamicsCompressor();
+  osc.frequency.value = 1000; g.gain.value = 0.001; setComp(c, cfg);
+  osc.connect(g); g.connect(c); c.connect(ac.destination); osc.start();
+  const d = (await ac.startRendering()).getChannelData(0);
+  let s = 0, n = 0; for(let i = d.length >> 1; i < d.length; i++){ s += d[i] * d[i]; n++; }
+  const gain = Math.sqrt(s / n) / (0.001 / Math.SQRT2);
+  return isFinite(gain) && gain > 0.05 ? gain : 1;
+}
+function monoOf(buf){
+  const n = buf.length, ch = buf.numberOfChannels, m = new Float32Array(n);
+  for(let c = 0; c < ch; c++){ const d = buf.getChannelData(c); for(let i = 0; i < n; i++) m[i] += d[i] / ch; }
+  return m;
+}
+function blockDb(x, size){
+  const out = []; size = Math.max(1, size);
+  for(let i = 0; i + size <= x.length; i += size){ let s = 0; for(let j = i; j < i + size; j++) s += x[j] * x[j]; out.push(10 * Math.log10(s / size + 1e-12)); }
+  return out;
+}
+const pctl = (arr, p) => { if(!arr.length) return -120; const a = arr.slice().sort((x, y) => x - y); return a[Math.min(a.length - 1, Math.floor(p * a.length))]; };
+function activeLevel(db){
+  const gate = Math.max(pctl(db, 0.95) - 25, -55), act = db.filter(v => v > gate), noise = pctl(db, 0.1);
+  if(!act.length) return {level: -60, gate, noise};
+  return {level: 10 * Math.log10(act.reduce((a, v) => a + Math.pow(10, v / 10), 0) / act.length), gate, noise};
+}
+function biquadHP(x, f, sr, q){
+  const w = 2 * Math.PI * Math.min(f, sr * 0.45) / sr, cs = Math.cos(w), al = Math.sin(w) / (2 * q), a0 = 1 + al;
+  const b0 = (1 + cs) / 2 / a0, b1 = -(1 + cs) / a0, b2 = b0, a1 = -2 * cs / a0, a2 = (1 - al) / a0;
+  const y = new Float32Array(x.length); let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+  for(let i = 0; i < x.length; i++){ const v = b0 * x[i] + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = x[i]; y2 = y1; y1 = v; y[i] = v; }
+  return y;
+}
+function fftPower(re){
+  const n = re.length, im = new Float64Array(n);
+  for(let i = 1, j = 0; i < n; i++){ let bit = n >> 1; for(; j & bit; bit >>= 1) j ^= bit; j ^= bit; if(i < j){ const t = re[i]; re[i] = re[j]; re[j] = t; } }
+  for(let len = 2; len <= n; len <<= 1){
+    const ang = -2 * Math.PI / len, wr = Math.cos(ang), wi = Math.sin(ang), h = len >> 1;
+    for(let i = 0; i < n; i += len){
+      let cr = 1, ci = 0;
+      for(let k = 0; k < h; k++){
+        const a = i + k, b = a + h, tr = re[b] * cr - im[b] * ci, ti = re[b] * ci + im[b] * cr;
+        re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti;
+        const nc = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = nc;
+      }
+    }
+  }
+  const out = new Float64Array(n >> 1); for(let i = 0; i < out.length; i++) out[i] = re[i] * re[i] + im[i] * im[i];
+  return out;
+}
+function speechSpectrum(m, sr, gateDb){
+  const N = 4096, hop = Math.max(N, Math.floor((m.length - N) / 400)), win = new Float64Array(N), acc = new Float64Array(N >> 1);
+  let frames = 0;
+  for(let i = 0; i < N; i++) win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (N - 1));
+  for(let s = 0; s + N <= m.length; s += hop){
+    let e = 0; for(let i = 0; i < N; i++) e += m[s + i] * m[s + i];
+    if(10 * Math.log10(e / N + 1e-12) < gateDb) continue;      // speech only, never pauses or noise
+    const re = new Float64Array(N); for(let i = 0; i < N; i++) re[i] = m[s + i] * win[i];
+    const p = fftPower(re); for(let i = 0; i < p.length; i++) acc[i] += p[i];
+    frames++;
+  }
+  if(frames < 8) return null;
+  const band = fc => { const lo = fc / Math.SQRT2, hi = Math.min(fc * Math.SQRT2, sr / 2); let s = 0; for(let i = Math.ceil(lo * N / sr); i <= Math.floor(hi * N / sr) && i < acc.length; i++) s += acc[i]; return 10 * Math.log10(s + 1e-20); };
+  const b = {}; Object.keys(LTASS).forEach(fc => b[fc] = band(Number(fc)));
+  return b;
+}
+// Decide the (small) corrections for this recording
+function voiceCorrections(sp, snr, sr){
+  const out = {mud: 0, pres: 0, air: 0};
+  if(!sp) return out;
+  const anchorM = (sp[500] + sp[1000]) / 2, anchorR = (LTASS[500] + LTASS[1000]) / 2;
+  const dev = fc => (sp[fc] - anchorM) - (LTASS[fc] - anchorR);
+  const dLow = dev(250), dPres = (dev(2000) + 2 * dev(4000)) / 3, dAir = dev(8000);
+  if(dLow > 2.5) out.mud = -Math.min(3, (dLow - 2.5) * 0.5);            // muddy / boomy
+  else if(dLow < -4) out.mud = Math.min(1.5, (-dLow - 4) * 0.4);          // thin
+  if(dPres < -2) out.pres = Math.min(snr < 30 ? 1.5 : 3, (-dPres - 2) * 0.5);   // dull
+  else if(dPres > 3) out.pres = -Math.min(3, (dPres - 3) * 0.5);                // harsh
+  if(sr > 22050){
+    if(dAir < -4) out.air = Math.min(snr < 35 ? 0.5 : 2, (-dAir - 4) * 0.4);    // never lift hiss on noisy takes
+    else if(dAir > 4) out.air = -Math.min(2, (dAir - 4) * 0.5);
+  }
+  out.mud = r1(out.mud); out.pres = r1(out.pres); out.air = r1(out.air);
+  return out;
+}
+async function analyzeVoice(buf){
+  const P = Object.assign({}, STUDIO_DEFAULT);
+  const [cm, lm] = await Promise.all([measureMakeup(COMP), measureMakeup(LIMIT)]);
+  P.compFix = 1 / cm; P.limFix = 1 / lm;
+  if(!buf){ P.essFix = 1 / await measureMakeup(Object.assign({threshold: P.deEss}, ESS)); return P; }
+  const sr = buf.sampleRate, m = monoOf(buf), lv = activeLevel(blockDb(m, Math.round(sr * 0.05)));
+  P.pre = r1(clamp(VOICE_TARGET_DB - lv.level, -12, 24));
+  Object.assign(P, voiceCorrections(speechSpectrum(m, sr, lv.gate), lv.level - lv.noise, sr));
+  if(sr > 12000){
+    const hb = biquadHP(biquadHP(m, 5500, sr, 0.7071), 5500, sr, 0.7071);
+    P.deEss = r1(clamp(pctl(blockDb(hb, Math.round(sr * 0.01)), 0.92) + P.pre, -40, -12));   // only the loudest ~8% of "s" bursts
+  }
+  P.essFix = 1 / await measureMakeup(Object.assign({threshold: P.deEss}, ESS));
+  // Render the full chain offline once to set the final level and peak ceiling exactly
+  const osr = Math.min(sr, 32000), ac = offlineCtx(1, Math.ceil(buf.duration * osr), osr), src = ac.createBufferSource(), ch = buildStudioChain(ac);
+  src.buffer = buf; applyStudio(ch, Object.assign({}, P, {trim: 1}));
+  src.connect(ch.input); ch.output.connect(ac.destination); src.start();
+  const out = (await ac.startRendering()).getChannelData(0);
+  let peak = 0; for(let i = 0; i < out.length; i++){ const a = Math.abs(out[i]); if(a > peak) peak = a; }
+  const ol = activeLevel(blockDb(out, Math.round(osr * 0.05)));
+  P.trim = clamp(Math.min(dbToLin(VOICE_TARGET_DB - ol.level), VOICE_PEAK / Math.max(1e-6, peak)), 0.1, 4);
+  return P;
+}
+function describeStudio(P){
+  const sg = v => (v > 0 ? '+' : '') + r1(v).toFixed(1);
+  const eq = [P.mud && `low-mids ${sg(P.mud)} dB`, P.pres && `presence ${sg(P.pres)} dB`, P.air && `air ${sg(P.air)} dB`].filter(Boolean);
+  return `Studio Voice on · level ${sg(P.pre + linToDb(P.trim))} dB · low-cut 70 Hz · ${eq.length ? eq.join(', ') : 'tone left natural'} · light de-ess · gentle 2:1 leveling · peaks ≤ −1.5 dBFS`;
+}
+async function prepareStudio(buf,request){
+  try{
+    const P = await analyzeVoice(buf);
+    if(request!==audioRequest)return;
+    applyStudio(studio, P); studioInfo = describeStudio(P);
+  }catch(e){
+    if(request!==audioRequest)return;
+    console.error(e); studioInfo = 'Studio Voice unavailable in this browser · original recording used';
+  }
+  routeStudio(true);
+}
+function ensureAudioGraph(){
+  if(audioCtx)return;
+  audioCtx=new (window.AudioContext||window.webkitAudioContext)();
+  voiceSource=audioCtx.createMediaElementSource(voice);
+  analyser=audioCtx.createAnalyser();analyser.fftSize=1024;levelBuf=new Float32Array(analyser.fftSize);
+  speakerGain=audioCtx.createGain();
+  recordDest=audioCtx.createMediaStreamDestination();
+  pingBus=audioCtx.createGain();pingBus.gain.value=1;
+  musicBus=audioCtx.createGain();musicBus.gain.value=0;
+  studio=buildStudioChain(audioCtx);procGain=audioCtx.createGain();bypassGain=audioCtx.createGain();mixBus=audioCtx.createGain();
+  applyStudio(studio,STUDIO_DEFAULT);
+  voiceSource.connect(studio.input);studio.output.connect(procGain);procGain.connect(mixBus);   // Studio Voice path
+  voiceSource.connect(bypassGain);bypassGain.connect(mixBus);                                  // original path (A/B)
+  mixBus.connect(analyser);
+  mixBus.connect(speakerGain);speakerGain.connect(audioCtx.destination);
+  mixBus.connect(recordDest);                 // export always records at full level, with the same voice processing
+  pingBus.connect(mixBus);
+  musicBus.connect(mixBus);
+  procGain.gain.value=0;bypassGain.gain.value=1;   // original until the recording has been analysed
+  applyVolume();
+}
+function resumeAudioCtx(){if(audioCtx&&audioCtx.state==='suspended')audioCtx.resume().catch(()=>{})}
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && isPlaying) {
+    resumeAudioCtx();
+    syncAudio();
+    syncMusicPlayback(true);
+  }
+});
+
+
+function playSecurityPing(){
+  if(!audioCtx||!pingBus)return;
+  const now=audioCtx.currentTime,osc=audioCtx.createOscillator(),gain=audioCtx.createGain();
+  osc.type='sine';osc.frequency.setValueAtTime(880,now);osc.frequency.exponentialRampToValueAtTime(1320,now+.11);
+  gain.gain.setValueAtTime(.0001,now);gain.gain.exponentialRampToValueAtTime(.16,now+.012);gain.gain.exponentialRampToValueAtTime(.0001,now+.2);
+  osc.connect(gain);gain.connect(pingBus);osc.start(now);osc.stop(now+.21);
+}
+function syncMusicGain(){
+  if(!musicBus||!audioCtx)return;
+  const duck=audioReady&&voiceLevel>.07?.72:1;
+  const target=isPlaying&&musicMode!=='off'?musicVolume*duck:0,t=audioCtx.currentTime;
+  musicBus.gain.cancelScheduledValues(t);musicBus.gain.setTargetAtTime(target,t,.16);
+}
+
+
+function buildMusicLoop(mode){
+  // v2 drop-in replacement. Same signature, same globals (audioCtx, MUSIC_BEAT, MUSIC_LOOP_DURATION).
+  // 'ambient' = confident explainer groove.  anything else = dark investigation / breach-analysis mood.
+  const dark=mode!=='ambient';
+  const SR_CAP=22050;   // raise to 32000-44100 for crisper hats / more "air" (costs CPU time when the loop is built)
+  const sr=Math.min(SR_CAP,audioCtx.sampleRate),frames=Math.round(sr*MUSIC_LOOP_DURATION),loopLen=frames/sr;
+  const buffer=audioCtx.createBuffer(2,frames,sr),L=buffer.getChannelData(0),R=buffer.getChannelData(1);
+  const beat=MUSIC_BEAT,step=beat/4,barDur=beat*4,tau=Math.PI*2,N=64; // 64 sixteenth-note steps = 4 bars
+  const hz=m=>440*Math.pow(2,(m-69)/12);
+  const snap=f=>Math.max(1,Math.round(f*loopLen))/loopLen;   // whole cycles per loop => pad wraps with no click
+  const smooth=x=>x<=0?0:x>=1?1:x*x*(3-2*x);
+
+  // ---- TWEAK HERE ------------------------------------------------------------------------------
+  const LOUDNESS_DB=dark?-22:-21;     // RMS of the finished loop in dBFS. v1 was about -32 / -31. Try -16 for foreground music.
+  const TARGET_RMS=Math.pow(10,LOUDNESS_DB/20);
+  const CEIL=.89;                      // soft-clip ceiling (v1 could never exceed .45, which wasted ~6 dB of headroom)
+  const COMP={thr:2.2,ratio:3.5};      // glue compressor: threshold in multiples of the RMS level, and ratio
+  const mix=dark?{pad:.7,bass:.9,kick:.9,snare:.8,hat:.6,arp:.8,lead:.8,fx:1,verb:.6}
+               :{pad:.7,bass:1,kick:1,snare:1,hat:.9,arp:.9,lead:1,fx:.8,verb:.5};
+  // ----------------------------------------------------------------------------------------------
+
+  // Harmony (MIDI). Dm -> Bb -> C -> A7: the C# in A7 is the "leading tone" that makes the loop feel unresolved.
+  // Dark mode swaps in Eb (the flat-2 chord), the classic "something is wrong" colour.
+  const prog=dark?[
+    {root:38,pad:[50,53,57,64]}, // Dm(add9)
+    {root:39,pad:[51,55,58,62]}, // Ebmaj7
+    {root:34,pad:[53,58,62,65]}, // Bb
+    {root:33,pad:[52,57,61,67]}  // A7
+  ]:[
+    {root:38,pad:[50,53,57,60]}, // Dm7
+    {root:34,pad:[53,58,62,65]}, // Bb
+    {root:36,pad:[52,55,60,64]}, // C
+    {root:33,pad:[52,57,61,67]}  // A7
+  ];
+
+  // Sequencer: 16-char bar patterns, 'x' = hit.
+  // pat(a) = same every bar, pat(a,b,c,d) = one pattern per bar, fill(a,b) = a for bars 1-3 and b (a fill) for bar 4.
+  const pat=(...p)=>Array.from({length:N},(_,s)=>p[Math.min(p.length-1,s>>4)][s&15]==='x');
+  const fill=(a,b)=>pat(a,a,a,b);
+  const kickG=dark?pat('x.........x.....','x.........x.....','x.....x...x.....','x.........x.x.x.')
+                  :fill('x...x...x...x...','x...x...x...x.x.');
+  const bassG=dark?pat('x.........x.x...'):fill('x..x..x.x..x..x.','x..x..x.x..x.xxx');
+  const arpG =dark?fill('x..x..x...x..x..','x..x..x.x.x.x.x.'):fill('xxx.xxx.xxx.xxx.','xxx.xxx.xxxxxxxx');
+  const hatG =dark?pat('x.x.x.xx.x.x.xx.'):pat('xxxxxxxxxxxxxx.x');            // closed hats (ambient: step 14 is the open hat)
+  const ohG  =dark?pat('................','..............x.','................','..............x.'):pat('..............x.');
+  const snG  =dark?pat('................','............x...','................','............x.x.')
+                  :fill('....x.......x...','....x.......x.xx');                   // NEW: backbeat on 2 & 4, roll into the loop point
+  const arpIdx=dark?[0,2,3,1,0,3,4,2,1,3,2,0,2,4,3,1]:[0,2,4,2,1,3,5,3,2,4,6,4,3,5,7,5];
+
+  // NEW: lead hook (ambient). [step, MIDI note, length in steps]. Bars 1-3 answer each other (same rhythm, new notes),
+  // bar 4 climbs through A7 and ends on C#, which pulls back to the D that opens the loop.
+  const leadN=Array(N).fill(null);
+  if(!dark)[
+    [0,74,3],[3,72,1],[4,69,5],[10,77,2],[12,76,4],      // Dm7:  D C A . F E
+    [16,77,3],[19,74,1],[20,70,5],[26,74,2],[28,72,4],   // Bb:   F D Bb . D C
+    [32,76,3],[35,74,1],[36,72,5],[42,67,2],[44,69,4],   // C:    E D C . G A
+    [48,73,2],[50,76,2],[52,79,2],[54,76,2],[56,73,4],[60,69,2],[62,73,2] // A7: C# E G E C# A C#
+  ].forEach(([s,m,l])=>{leadN[s]={f:hz(m),len:l*step};});
+
+  // Most recent hit (circular) for every step, so notes can ring across step boundaries.
+  const lastHit=g=>g.map((_,s)=>{for(let a=0;a<N;a++){const h=(s-a+N)%N;if(g[h])return{h,a};}return null;});
+  const kickLast=lastHit(kickG),bassLast=lastHit(bassG);
+  const gapTo=(g,h)=>{for(let a=1;a<=N;a++)if(g[(h+a)%N])return a;return N;};
+
+  // Per-step tables: bass pitch/length, arp pitch/pan/decay.
+  // NEW: the arp plays the same rhythm but a different contour in bars 2 and 4 (bar 4 runs backwards), and its
+  // pluck decay slowly opens and closes across the loop like a filter sweep.
+  const bassF=[],bassLen=[],arpF=[],arpPan=[],arpRate=[];
+  for(let s=0;s<N;s++){
+    const b=s>>4,p=s&15,ch=prog[b];
+    bassF[s]=hz(ch.root+((dark?p===12:(p===6||p===14))?12:0));
+    bassLen[s]=bassG[s]?gapTo(bassG,s)*step*(dark?.97:.78):0;
+    const ladder=[...ch.pad,...ch.pad.map(n=>n+12)];
+    const ai=b===3?arpIdx[15-p]:b===1?arpIdx[(p+4)%16]:arpIdx[p];
+    arpF[s]=hz(ladder[ai]+(dark?0:12));
+    arpPan[s]=Math.sin(s*1.7)*.38;
+    arpRate[s]=(dark?7:12)*(1-.3*(.5+.5*Math.sin(tau*s/N-1.2)));
+  }
+
+  // Pad: two detuned oscillators per chord tone, 3 harmonics, frequencies pre-snapped to whole cycles per loop.
+  const padPan=[-.3,.22,-.18,.3],padW=[.34,.3,.24,.2],padLevel=dark?.048:.052;
+  const padF=prog.map(c=>c.pad.map(m=>[snap(hz(m)*1.0023),snap(hz(m)/1.0023)]));
+  const padVoice=(fa,fb,t,ph,bri)=>{
+    const a=tau*fa*t+ph,b=tau*fb*t-ph*1.3;
+    return Math.sin(a)+Math.sin(b)+bri*(.32*(Math.sin(2*a)+Math.sin(2*b))+.16*(Math.sin(3*a)+Math.sin(3*b)));
+  };
+
+  // Plucked "filtered saw": the harmonics fade as the imaginary filter closes. Rings for len seconds, then fades to exactly 0.
+  const pluck=(f,tn,len,rate,hl)=>{
+    if(tn<0||tn>=len)return 0;
+    const bright=Math.exp(-tn*rate*2.2),w=tau*f*tn;let s=0,a=1;
+    for(let h=1;h<=hl;h++){s+=a*Math.sin(h*w)/h;a*=bright;}
+    return s*(1-Math.exp(-tn*500))*Math.exp(-tn*rate)*(1-smooth((tn-len*.6)/(len*.4)));
+  };
+
+  // Stems: dry kit/bass/pad, the "digital" bus (arp, lead, packets, pings) that gets echo + reverb, and a mono reverb send for snare/crash.
+  const dL=new Float32Array(frames),dR=new Float32Array(frames),pL=new Float32Array(frames),pR=new Float32Array(frames);
+  const aL=new Float32Array(frames),aR=new Float32Array(frames),snS=new Float32Array(frames);
+  const SQ=Math.ceil(.3/step)+1,OQ=Math.ceil(.25/step)+1,LQ=Math.ceil((5*step+.4)/step)+1;
+  let seed=0x6d2b79f5,noiseLP=0,snLP=0,riseLP=0;
+
+  for(let i=0;i<frames;i++){
+    const t=i/sr,barPos=t/barDur,bi=Math.floor(barPos)%4,within=barPos-Math.floor(barPos);
+    const stepPos=t/step,si=Math.floor(stepPos)%N,stepT=(stepPos-Math.floor(stepPos))*step;
+    let dl=0,dr=0,pl=0,pr=0,al=0,ar=0,sn=0;
+
+    seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;
+    const noise=(seed>>>0)/2147483648-1;noiseLP+=(noise-noiseLP)*.18;snLP+=(noise-snLP)*.06;
+
+    // Kick (sweeping sine with a tiny click). The previous kick keeps ringing under the new one so nothing is cut off.
+    // The same kicks drive the sidechain "pump" in pad + bass, and now also in the arp/lead bus.
+    let duckPad=1,duckBass=1,duckBus=1;
+    const kl=kickLast[si];
+    if(kl){
+      const pk=kickLast[(kl.h-1+N)%N],ages=[kl.a*step+stepT];
+      if(pk)ages.push((kl.a+1+pk.a)*step+stepT);
+      let pump=0;
+      for(const ka of ages){
+        if(ka>=.5)continue;
+        const ph=tau*(44*ka+76*(1-Math.exp(-30*ka))/30);
+        const kick=(Math.sin(ph)*(1-Math.exp(-ka*800))*Math.exp(-ka*8.5)*.17+Math.sin(tau*1800*ka)*Math.exp(-ka*400)*.01)*(1-smooth((ka-.35)/.15));
+        dl+=kick*mix.kick;dr+=kick*mix.kick;
+        pump=Math.max(pump,(1-Math.exp(-ka*500))*Math.exp(-ka*8));
+      }
+      duckPad=1-(dark?.22:.3)*pump;duckBass=1-.4*pump;duckBus=1-(dark?.1:.22)*pump;
+    }
+
+    // Pad: crossfade to next chord over the last 28% of each bar, slow "breathing" brightness (twice per loop).
+    const fade=within>.72?(within-.72)/.28:0,k=smooth(fade),next=(bi+1)%4;
+    const bri=dark?.5+.25*Math.sin(tau*2*t/loopLen):.7+.3*Math.sin(tau*2*t/loopLen+1);
+    for(let n=0;n<4;n++){
+      const ph=n*.73;
+      let v=padVoice(padF[bi][n][0],padF[bi][n][1],t,ph,bri)*(1-k);
+      if(k>0)v+=padVoice(padF[next][n][0],padF[next][n][1],t,ph,bri)*k;
+      v*=padW[n]*padLevel*mix.pad*duckPad;
+      pl+=v*(.72-padPan[n]*.36);pr+=v*(.72+padPan[n]*.36);
+    }
+
+    // Bass: saturated sine so it still reads on laptop speakers.
+    const bl=bassLast[si];
+    if(bl){
+      const tn=bl.a*step+stepT,len=bassLen[bl.h];
+      if(tn<len){
+        const env=(1-Math.exp(-tn*300))*(.35+.65*Math.exp(-tn*(dark?2.2:7)))*(1-smooth((tn-len*.7)/(len*.3)));
+        const v=Math.tanh(1.8*Math.sin(tau*bassF[bl.h]*tn))*env*.1*mix.bass*duckBass;
+        dl+=v*.72;dr+=v*.72;
+      }
+    }
+
+    // Sequenced arp: each note rings for 3 steps and overlaps the next, so there are no clicks.
+    for(let q=0;q<3;q++){
+      const s2=(si-q+N)%N;
+      if(!arpG[s2])continue;
+      const v=pluck(arpF[s2],q*step+stepT,3*step,arpRate[s2],5)*(s2%4===0?1:.7)*.022*mix.arp*duckBus,pan=arpPan[s2];
+      al+=v*(.72-pan*.36);ar+=v*(.72+pan*.36);
+    }
+
+    // NEW lead hook (ambient): two slightly detuned plucks per note, rings past its length, into the echo + reverb bus.
+    if(!dark)for(let q=0;q<LQ;q++){
+      const ln=leadN[(si-q+N)%N];if(!ln)continue;
+      const tn=q*step+stepT,ring=ln.len+.4;if(tn>=ring)continue;
+      const v=(pluck(ln.f,tn,ring,3.2,6)+.6*pluck(ln.f*1.006,tn,ring,3.2,6))*.026*mix.lead*duckBus;
+      al+=v*.72;ar+=v*.72;
+    }
+
+    // NEW snare: noise burst + short pitched body. Rings across step boundaries; also feeds the reverb.
+    for(let q=0;q<SQ;q++){
+      if(!snG[(si-q+N)%N])continue;
+      const sa=q*step+stepT;if(sa>=.3)continue;
+      const v=((noise-snLP)*Math.exp(-sa*22)*.6+Math.sin(tau*(160*sa+2*(1-Math.exp(-sa*50))))*Math.exp(-sa*34)*.5)
+              *(1-Math.exp(-sa*1200))*(1-smooth((sa-.2)/.1))*(dark?.08:.1)*mix.snare;
+      dl+=v*.72;dr+=v*.72;sn+=v;
+    }
+
+    // Closed hats / data ticks: highpassed noise.
+    if(hatG[si]){
+      const lvl=dark?.6:(si%4===2?1:(si%2?.4:.25));
+      const hat=(noise-noiseLP)*Math.min(1,stepT*500)*Math.exp(-stepT*(dark?90:70))*lvl*.0085*mix.hat;
+      const pan=(si%2?.25:-.25);dl+=hat*(.72-pan*.36);dr+=hat*(.72+pan*.36);
+    }
+    // NEW open hat: longer tail, slightly right of centre.
+    for(let q=0;q<OQ;q++){
+      if(!ohG[(si-q+N)%N])continue;
+      const ha=q*step+stepT;if(ha>=.25)continue;
+      const v=(noise-noiseLP)*Math.min(1,ha*500)*Math.exp(-ha*16)*(1-smooth((ha-.17)/.08))*.0075*mix.hat;
+      dl+=v*.63;dr+=v*.81;
+    }
+
+    // NEW crash on the loop downbeat: marks the start of the cycle (the riser leads into it).
+    if(t<2){
+      const v=(noise-noiseLP)*(1-Math.exp(-t*800))*Math.exp(-t*(dark?2.8:3.4))*(1-smooth((t-1.4)/.6))*.01*mix.hat*(dark?.8:1);
+      dl+=v*.72;dr+=v*.72;sn+=v*.6;
+    }
+
+    // Riser: filtered-noise swell through the last two beats, tapering out right at the loop point.
+    const rx=(t-(loopLen-2*beat))/(2*beat);
+    if(rx>0){
+      riseLP+=(noise-riseLP)*(.03+.5*rx*rx);
+      const r=riseLP*rx*rx*rx*(1-smooth((rx-.97)/.03))*(dark?.05:.035)*mix.fx;
+      al+=r*.72;ar+=r*.72;
+    }
+
+    dL[i]=dl;dR[i]=dr;pL[i]=pl;pR[i]=pr;aL[i]=al;aR[i]=ar;snS[i]=sn;
+  }
+
+  // "Data packets": short bursts of 3 glitchy blips. Wrapped around the loop so tails never get cut.
+  let rs=0x2545f491;const rnd=()=>{rs^=rs<<13;rs^=rs>>>17;rs^=rs<<5;return(rs>>>0)/4294967296;};
+  const stamp=(t0,f,len,gain,decay,pan,fm)=>{
+    const i0=Math.round(t0*sr),n=Math.round(len*sr);
+    for(let j=0;j<n;j++){
+      const tn=j/sr,env=(1-Math.exp(-tn*900))*Math.exp(-tn*decay);
+      const v=(Math.sin(tau*f*tn)+fm*Math.sin(tau*f*2.01*tn))*env*gain*mix.fx,idx=(i0+j)%frames;
+      aL[idx]+=v*(.72-pan*.36);aR[idx]+=v*(.72+pan*.36);
+    }
+  };
+  const scale=[86,89,93,96,88,91]; // D F A C E G, two octaves above the pad
+  for(let b=0;b<4;b++)for(let c=0;c<(dark?1:2);c++){
+    const pos=1+Math.floor(rnd()*13),pan=rnd()*.8-.4,dir=rnd()<.5?1:-1,base=Math.floor(rnd()*3);
+    for(let e=0;e<3;e++)stamp(((b*16+pos)+e*.5)*step,hz(scale[(base+dir*e*2+12)%6]),.05,.016,60,pan,.35);
+  }
+  if(dark){
+    // sonar pings: something is being scanned
+    stamp(8*step,hz(86),1.6,.03,3.2,-.2,.15);
+    stamp((32+8)*step,hz(81),1.6,.026,3.2,.2,.15);
+    // NEW slow bell motif: E - D - F - C# over Dm9 / Ebmaj7 / Bb / A7. The final C# is a leading tone that never resolves.
+    [[6,76,-.3],[22,74,.3],[38,77,-.3],[54,73,.3]].forEach(([s,m,p])=>stamp(s*step,hz(m),2.4,.02*mix.lead,2.6,p,.45));
+  }
+
+  // Ping-pong echo on the digital bus (dotted eighth, three repeats). Indices wrap, so the tail runs into bar 1.
+  const eL=aL.slice(),eR=aR.slice(),ed=Math.round(sr*beat*.75);
+  [.34,.18,.09].forEach((g,r)=>{
+    const d=ed*(r+1),srcL=r%2?eR:eL,srcR=r%2?eL:eR;
+    for(let i=0;i<frames;i++){const j=(i-d+frames*2)%frames;aL[i]+=srcL[j]*g;aR[i]+=srcR[j]*g;}
+  });
+
+  // Small cross-fed reverb on pad + digital bus + snare/crash send, also wrapping, then darkened with a one-pole low-pass.
+  const sL=new Float32Array(frames),sR=new Float32Array(frames),snAmt=dark?.9:.45;
+  for(let i=0;i<frames;i++){sL[i]=pL[i]*.35+aL[i]*.8+snS[i]*snAmt;sR[i]=pR[i]*.35+aR[i]*.8+snS[i]*snAmt;}
+  const wL=new Float32Array(frames),wR=new Float32Array(frames);
+  [[.031,.16],[.047,.14],[.071,.12],[.097,.1],[.131,.08],[.173,.06],[.229,.045],[.307,.03]].forEach(([dt,g])=>{
+    const d1=Math.round(sr*dt),d2=Math.round(sr*dt*1.13);
+    for(let i=0;i<frames;i++){wL[i]+=sR[(i-d1+frames)%frames]*g;wR[i]+=sL[(i-d2+frames)%frames]*g;}
+  });
+  let lpL=wL[frames-1],lpR=wR[frames-1];
+  for(let i=0;i<frames;i++){lpL+=(wL[i]-lpL)*.3;lpR+=(wR[i]-lpR)*.3;wL[i]=lpL;wR[i]=lpR;}
+
+  // Final mix.
+  for(let i=0;i<frames;i++){
+    L[i]=dL[i]+pL[i]+aL[i]+wL[i]*mix.verb;R[i]=dR[i]+pR[i]+aR[i]+wR[i]*mix.verb;
+  }
+  const rmsOf=()=>{let s=0;for(let i=0;i<frames;i++)s+=L[i]*L[i]+R[i]*R[i];return Math.sqrt(s/(2*frames));};
+  const scaleAll=g=>{for(let i=0;i<frames;i++){L[i]*=g;R[i]*=g;}};
+
+  // 1) level to the target, 2) glue-compress the peaks (kick/snare), 3) level again, 4) soft-clip to CEIL.
+  // Compressing before the final level-match is what makes it louder without squashing the groove: the peaks come down,
+  // so the whole loop can come up. The follower runs two passes so its state wraps around the loop point seamlessly.
+  scaleAll(TARGET_RMS/rmsOf());
+  const thr=TARGET_RMS*COMP.thr,atk=1-Math.exp(-1/(sr*.006)),rel=1-Math.exp(-1/(sr*.14)),slope=1/COMP.ratio-1;
+  let env=0;
+  for(let pass=0;pass<2;pass++)for(let i=0;i<frames;i++){
+    const x=Math.max(Math.abs(L[i]),Math.abs(R[i]));
+    env+=(x>env?atk:rel)*(x-env);
+    if(pass){const gr=env>thr?Math.pow(env/thr,slope):1;L[i]*=gr;R[i]*=gr;}
+  }
+  scaleAll(TARGET_RMS/rmsOf());
+  for(let i=0;i<frames;i++){L[i]=CEIL*Math.tanh(L[i]/CEIL);R[i]=CEIL*Math.tanh(R[i]/CEIL);}
+  return buffer;
+}
+
+
+function stopMusicBed(){
+  if(!audioCtx||!musicBedGain)return;
+  const t=audioCtx.currentTime,source=musicBedSource,gain=musicBedGain;
+  gain.gain.cancelScheduledValues(t);gain.gain.setTargetAtTime(0,t,.08);
+  if(source)try{source.stop(t+.35)}catch(e){}
+  musicBedGain=null;musicBedSource=null;musicBedMode='off';
+}
+function startMusicBed(mode,offset=timeline%MUSIC_LOOP_DURATION){
+  if(!audioCtx||mode==='off')return;
+  stopMusicBed();
+  const buffer=musicBuffers[mode]||(musicBuffers[mode]=buildMusicLoop(mode));
+  const t=audioCtx.currentTime,source=audioCtx.createBufferSource(),gain=audioCtx.createGain();
+  source.buffer=buffer;source.loop=true;gain.gain.setValueAtTime(0,t);gain.gain.linearRampToValueAtTime(1,t+.45);
+  source.connect(gain);gain.connect(musicBus);source.start(t,Math.max(0,offset%buffer.duration));
+  musicBedSource=source;musicBedGain=gain;musicBedMode=mode;
+}
+function syncMusicPlayback(force=false){
+  if(!audioCtx)return;
+  if(!isPlaying||musicMode==='off'){stopMusicBed();syncMusicGain();return}
+  if(force||!musicBedSource||musicBedMode!==musicMode)startMusicBed(musicMode,timeline%MUSIC_LOOP_DURATION);
+  syncMusicGain();
+}
+function updateMusicButtons(){
+  [['musicAmbient','ambient'],['musicInvestigative','investigative'],['musicOff','off']].forEach(([id,mode])=>$(id).setAttribute('aria-pressed',String(musicMode===mode)));
+}
+function setMusicMode(mode){
+  if(!['off','ambient','investigative'].includes(mode))return;
+  ensureAudioGraph();resumeAudioCtx();stopMusicBed();musicMode=mode;
+  if(mode!=='off'&&isPlaying)startMusicBed(mode,timeline%MUSIC_LOOP_DURATION);
+  syncMusicGain();updateMusicButtons();
+  $('export').textContent=`Render & Download ${DURATION.toFixed(1)}s .MP4${audioReady||securityEvents.length||musicMode!=='off'?' + Audio':''}`;
+  status(mode==='ambient'?'Cinematic Drive soundtrack selected.':mode==='investigative'?'Investigative Pulse soundtrack selected.':'Soundtrack off.');saveStore();
+}
+function applyVolume(){if(speakerGain)speakerGain.gain.value=muted?0:volume}
+function playVoice(){
+  resumeAudioCtx();
+  const request=audioRequest;
+  voice.play().catch(error=>{if(error.name==='AbortError'||request!==audioRequest)return;isPlaying=false;updateTransport();status('The browser blocked audio playback — press Play to start.')});
+}
+function syncAudio(){
+  if(!audioReady)return;
+  const at=timeline-audioZero();
+  if(scrubbing||!isPlaying||at<0||at>=audioDur-0.05){
+    if(!voice.paused)voice.pause();
+    if(at>=0&&at<audioDur&&Math.abs(voice.currentTime-at)>0.04)voice.currentTime=at;
+    else if(at<0&&voice.currentTime!==0)voice.currentTime=0;
+    return;
+  }
+  if(Math.abs(voice.currentTime-at)>0.04)voice.currentTime=at;
+  if(voice.paused)playVoice();
+}
+function computePeaks(buf,n){
+  const chs=Math.min(2,buf.numberOfChannels),len=buf.length,step=Math.max(1,Math.floor(len/n)),out=new Float32Array(n);
+  const data=[];for(let c=0;c<chs;c++)data.push(buf.getChannelData(c));
+  let max=0;
+  for(let i=0;i<n;i++){
+    let m=0;const s0=i*step,s1=Math.min(len,s0+step);
+    for(let j=s0;j<s1;j+=4)for(let c=0;c<chs;c++){const v=Math.abs(data[c][j]);if(v>m)m=v}
+    out[i]=m;if(m>max)max=m;
+  }
+  if(max>0)for(let i=0;i<n;i++)out[i]/=max;
+  return out;
+}
+let audioRequest = 0, loadingAudio = false, cancelMetadata = null, preparingExport = false;
+async function loadLibraryAudio(filename){
+  if(!/^au(?:[1-9]|1[0-9]|2[0-9]|30)\.m4a$/.test(filename))return false;
+  const paths=[`III_audios/${encodeURIComponent(filename)}`,`../III_audios/${encodeURIComponent(filename)}`];
+  const request = ++audioRequest;
+  const seen=new Set();
+  for(const path of paths){
+    const source=new URL(path,document.baseURI).href;
+    if(seen.has(source))continue;
+    seen.add(source);
+    if(await loadAudioFile(source,filename,request))return true;
+    if (request !== audioRequest) return false;
+  }
+  status(`Could not find ${filename}. Check that III_audios is beside this HTML or one folder above it.`);
+  return false;
+}
+async function loadAudioFile(file,filenameHint,request){
+  if(!file||recording||preparingExport)return false;
+  const fromURL=typeof file==='string';
+  let fileName=file&&file.name;
+  if(fromURL){
+    try{fileName=filenameHint||decodeURIComponent(new URL(file,document.baseURI).pathname.split('/').pop())}catch(e){fileName=filenameHint||'audio'}
+  }
+  const fileType=fromURL?'audio/mp4':file.type;
+  if(!/^audio\//.test(fileType)&&!/\.(mp3|wav|m4a|aac|ogg|oga|opus|flac|webm)$/i.test(fileName)){status('That file is not a supported audio format.');return false}
+  request ??= ++audioRequest;
+  if (cancelMetadata) cancelMetadata();
+  loadingAudio=true; sessionReady=false; audioReady=false; peaks=null;
+  $('export').disabled=true;
+  $('audioName').textContent='Loading '+fileName+'…';
+  try{
+    status(`Loading ${fileName}…`);
+    ensureAudioGraph();resumeAudioCtx();
+    voice.pause();
+    let buf=null;
+    try{
+      let data;
+      if(fromURL){const response=await fetch(file);if(!response.ok)throw new Error(`HTTP ${response.status}`);data=await response.arrayBuffer()}
+      else data=await file.arrayBuffer();
+      buf=await audioCtx.decodeAudioData(data);
+    }catch(e){buf=null}
+    if(request!==audioRequest)return false;
+    if(audioURL){URL.revokeObjectURL(audioURL);audioURL=null}
+    const sourceURL=fromURL?new URL(file,document.baseURI).href:(audioURL=URL.createObjectURL(file));
+    const metadata=new Promise((resolve,reject)=>{
+      let timer;
+      const finish=(fn,value)=>{clearTimeout(timer);if(cancelMetadata!==cancel)return;cancelMetadata=null;voice.onloadedmetadata=null;voice.onerror=null;fn(value)};
+      const cancel=()=>finish(reject,new Error('selection changed'));
+      cancelMetadata=cancel;
+      voice.onloadedmetadata=()=>finish(resolve);
+      voice.onerror=()=>finish(reject,new Error('the browser cannot decode this audio file'));
+      timer=setTimeout(()=>finish(reject,new Error('audio loading timed out')),12000);
+    });
+    voice.src=sourceURL;voice.load();
+    await metadata;
+    if(request!==audioRequest)return false;
+    audioDur=isFinite(voice.duration)&&voice.duration>0?voice.duration:(buf?buf.duration:0);
+    if(!audioDur)throw new Error('audio length could not be read');
+    peaks=buf?computePeaks(buf,1600):null;
+    status('Optimising voice…');
+    await prepareStudio(buf,request);
+    if(request!==audioRequest)return false;
+    audioName=fileName;audioReady=true;
+    $('audioName').textContent=`${fileName} · ${fmt(audioDur)}`;
+    const saved=readStore();
+    const restoreSavedSession=saved&&Array.isArray(saved.cues)&&saved.cues.length===SCENE_COUNT&&saved.cues.every(Number.isFinite)&&saved.audioName===audioName&&Math.abs((saved.audioDur||0)-audioDur)<0.1;
+    const waveformNote=peaks?'':' · waveform decoding needs localhost access to III_audios';
+    if(restoreSavedSession){
+      applyTimings(saved);
+      status(`Audio loaded and saved timings restored · ${fmt(DURATION)} film · ${studioOn?studioInfo:'Studio Voice off'}${waveformNote}`);
+    }else{
+      audioAnchor=audioOffset;
+      fitToAudio();
+      status(`Audio loaded · scenes fitted to the narration (${fmt(DURATION)}) · ${studioOn?studioInfo:'Studio Voice off'}${waveformNote}`);
+    }
+    if(restoreSavedSession){
+      timeline=clamp(Number(saved.timeline)||0,0,Math.max(0,DURATION-0.001));
+      isPlaying=typeof saved.isPlaying==='boolean'?saved.isPlaying:true;
+    }else{timeline=0;isPlaying=true}
+    pingedEventStarts=new WeakMap();lastWallTime=performance.now()/1000;
+    updateTransport();syncAudio();syncMusicPlayback(true);sessionReady=true;saveStore();
+    return true;
+  }catch(e){
+    if(request!==audioRequest)return false;
+    audioReady=false;audioName='';audioDur=0;peaks=null;
+    sessionReady=!readStore()?.audioName;
+    $('audioName').textContent='No narration loaded';
+    status('Audio could not be loaded: '+e.message);
+    return false;
+  }finally{
+    if(request===audioRequest){loadingAudio=false;$('export').disabled=false}
+  }
+}
+function updateLevel(){
+  if(!analyser||voice.paused){voiceLevel*=0.9;return}
+  analyser.getFloatTimeDomainData(levelBuf);
+  let sum=0;for(let i=0;i<levelBuf.length;i++)sum+=levelBuf[i]*levelBuf[i];
+  const rms=Math.sqrt(sum/levelBuf.length);
+  voiceLevel=voiceLevel*0.8+Math.min(1,rms*4)*0.2;
+}
+
+// ---------- Engine ----------
+function stepEngine(){
+  const previousTimeline=timeline;
+  const now=performance.now()/1000,delta=Math.min(0.1,Math.max(0,now-lastWallTime));
+  lastWallTime=now;
+  if(isPlaying&&!scrubbing){
+    if(recording&&!audioReady)timeline=now-recordStart;
+    else timeline+=delta;
+    if(audioReady){
+      const at=timeline-audioZero();
+      if(at>=0&&at<audioDur-0.05){
+        if(voice.paused)syncAudio();
+        else{const aT=voice.currentTime+audioZero();if(Math.abs(aT-timeline)>0.05)timeline=aT}
+      }else if(!voice.paused&&at<0)voice.pause();
+    }
+    if(timeline>=DURATION){
+      if(recording){timeline=DURATION;stopRecording()}
+      else if(loopOn){timeline=0;syncAudio()}
+      else{timeline=DURATION-0.001;isPlaying=false;syncAudio();syncMusicPlayback();updateTransport()}
+    }
+  }
+  if(timeline<previousTimeline){pingedEventStarts=new WeakMap();if(isPlaying&&musicMode!=='off')syncMusicPlayback(true);}
+  if(isPlaying&&!scrubbing&&timeline>=previousTimeline&&securityEvents.some(e=>previousTimeline<=e.start&&timeline>=e.start&&pingedEventStarts.get(e)!==e.start)){
+    if(!audioCtx)ensureAudioGraph();resumeAudioCtx();
+    securityEvents.forEach(e=>{if(previousTimeline<=e.start&&timeline>=e.start&&pingedEventStarts.get(e)!==e.start){playSecurityPing();pingedEventStarts.set(e,e.start)}});
+  }
+  updateLevel();
+  if(musicMode!=='off')syncMusicGain();
+  renderCanvasFrame(Math.min(timeline,DURATION-0.0001));
+  drawTimeline();
+  drawWaveform();
+  updateClock();
+}
+
+function rafLoop(){
+  stepEngine();
+  const now=performance.now();
+  if(sessionReady&&isPlaying&&now-lastStateSave>=1000)saveStore();
+  window.requestAnimationFrame(rafLoop);
+}
+setInterval(()=>{if(performance.now()/1000-lastWallTime>0.045)stepEngine()},33);
+
+function updateTransport(){
+  const b=$('play');
+  b.textContent=isPlaying?'❚❚ Pause':'▶ Play';
+  b.setAttribute('aria-label',isPlaying?'Pause':'Play');
+}
+function setControlsDisabled(state){
+  ['prev','play','next','restart','thumb','thumbSize','audioTrack','studio','addEvent','musicAmbient','musicInvestigative','musicOff','musicVolume'].forEach(id=>$(id).disabled=state);
+  $('filmFile').disabled=state||$('filmFile').value==='inline';
+  tl.style.pointerEvents=state?'none':'';wf.style.pointerEvents=state?'none':'';
+  $('eventList').querySelectorAll('input,select,button').forEach(el=>el.disabled=state);
+}
+function togglePlay(){
+  if(recording||preparingExport)return;
+  if(timeline>=DURATION-0.01){timeline=0;pingedEventStarts=new WeakMap()}
+  isPlaying=!isPlaying;
+  if(isPlaying&&musicMode!=='off'){if(!audioCtx)ensureAudioGraph();resumeAudioCtx()}
+  if(isPlaying&&securityEvents.length){
+    ensureAudioGraph();resumeAudioCtx();
+    const active=securityEvents.find(e=>timeline>=e.start&&timeline<e.start+.35);
+    if(active&&pingedEventStarts.get(active)!==active.start){playSecurityPing();pingedEventStarts.set(active,active.start)}
+  }
+  lastWallTime=performance.now()/1000;
+  syncAudio();if(!scrubbing)syncMusicPlayback(true);
+  renderCanvasFrame(timeline);
+  updateTransport();saveStore();
+}
+function seekTo(sec){
+  if(recording||preparingExport)return;
+  if(sec<timeline)pingedEventStarts=new WeakMap();
+  timeline=Math.max(0,Math.min(DURATION-0.001,sec));
+  lastWallTime=performance.now()/1000;
+  syncAudio();if(!scrubbing)syncMusicPlayback(true);
+  renderCanvasFrame(timeline);
+  drawTimeline();updateClock();
+  if(!scrubbing)saveStore();
+}
+function seekScene(dir){
+  const target=sceneAt(timeline)+dir;
+  if (target >= SCENE_COUNT) { if (dir > 0 && OUTRO_DUR && sceneAt(timeline)<SCENE_COUNT) seekTo(DURATION-OUTRO_DUR); return; }
+  seekTo(target<0?0:sceneStart(target));
+}
+function restartFilm(){if(recording)return;pingedEventStarts=new WeakMap();isPlaying=true;seekTo(0);updateTransport()}
+
+// ---------- Timing memory (auto-saved in this browser, restored when the same audio is loaded) ----------
+function timingData(){return{
+  version:7,scenes:SCENE_COUNT,intro:INTRO_DUR,outro:OUTRO_DUR,
+  cues:cues.map(c=>+c.toFixed(3)),duration:+DURATION.toFixed(3),
+  audioName,audioDur:+audioDur.toFixed(3),timeline:+timeline.toFixed(3),isPlaying,
+  preferences:{volume,muted,studioOn,musicMode,musicVolume,thumbSize:$('thumbSize').value},
+  events:securityEvents.map(e=>({type:e.type,text:e.text,start:+e.start.toFixed(3),x:e.x,y:e.y}))
+}}
+function saveStore(){if(!sessionReady||recording||preparingExport)return;try{localStorage.setItem(STORE_KEY,JSON.stringify(timingData()));lastStateSave=performance.now()}catch(e){}}
+function restorePlayerPreferences(d){
+  const p=d&&d.preferences;if(!p)return;
+  if(Number.isFinite(Number(p.volume)))volume=clamp(Number(p.volume),0,1);
+  if(typeof p.muted==='boolean')muted=p.muted;
+  if(typeof p.studioOn==='boolean')studioOn=p.studioOn;
+  if(['off','ambient','investigative'].includes(p.musicMode))musicMode=p.musicMode;
+  if(Number.isFinite(Number(p.musicVolume)))musicVolume=clamp(Number(p.musicVolume),0,.8);
+  const selectSaved=(id,value)=>{const el=$(id),v=String(value);if(Array.from(el.options).some(option=>option.value===v))el.value=v};
+  selectSaved('thumbSize',p.thumbSize);
+  $('volume').value=String(volume);$('musicVolume').value=String(musicVolume);
+  $('mute').textContent=muted?'🔇':'🔊';$('mute').setAttribute('aria-pressed',String(muted));
+  $('studio').setAttribute('aria-pressed',String(studioOn));
+  updateMusicButtons();
+}
+window.addEventListener('pagehide', saveStore);
+function readStore(){try{return JSON.parse(localStorage.getItem(STORE_KEY)||'null')}catch(e){return null}}
+function applyTimings(d){
+  if(!d||!Array.isArray(d.cues)||d.cues.length!==SCENE_COUNT)throw new Error(`timing file does not match this film (${SCENE_COUNT} scenes)`);
+  if(HAS_INTRO&&Number.isFinite(Number(d.intro))){INTRO_DUR=Math.max(0,Number(d.intro));introOn=INTRO_DUR>0}
+  const shift=INTRO_DUR-(Number(d.intro)||0);   // restores the saved intro boundary before scene cues
+  cues=d.cues.map(c=>Number(c)+shift);
+  const customEvents = Array.isArray(d.events)
+    ? d.events
+        .filter(e =>
+          e &&
+          EVENT_TYPES[e.type] &&
+          !DEFAULT_SECURITY_EVENTS.some(def =>
+            e.type === def.type &&
+            Math.abs((Number(e.start) || 0) - def.start) < 0.01 &&
+            Number(e.x) === def.x &&
+            Number(e.y) === def.y
+          )
+        )
+        .map(e => ({
+          type: e.type,
+          text: String(e.text || EVENT_TYPES[e.type].text).slice(0, 56),
+          start: Math.max(0, Number(e.start) || 0) + shift,
+          x: clamp(Math.round(Number(e.x) || 3), 1, 20),
+          y: clamp(Math.round(Number(e.y) || 16), 1, 20)
+        }))
+    : [];
+
+securityEvents = [
+  ...DEFAULT_SECURITY_EVENTS.map(e => ({...e})),
+  ...customEvents
+];
+  // securityEvents=Array.isArray(d.events)?d.events.filter(e=>e&&EVENT_TYPES[e.type]).map(e=>({type:e.type,text:String(e.text||EVENT_TYPES[e.type].text).slice(0,56),start:Math.max(0,Number(e.start)||0)+shift,x:clamp(Math.round(Number(e.x)||3),1,20),y:clamp(Math.round(Number(e.y)||16),1,20)})):[];
+  audioAnchor=audioOffset;
+
+  if(OUTRO_LEN>0&&d.version>=4&&Number.isFinite(Number(d.outro)))OUTRO_DUR=Math.max(1.5,Number(d.outro));
+  DURATION=(Number(d.duration)||0)+shift+(d.version>=3?0:OUTRO_DUR);
+  enforceMin();
+  timingChanged();renderEventList();
+}
+function downloadBlob(blob,name){
+  const url=URL.createObjectURL(blob),a=document.createElement('a');
+  a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
+// ---------- Thumbnail: re-render the current frame at 4K, relight and color-grade it ----------
+function makeCanvas(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return c}
+function resample(src,w,h){const c=makeCanvas(w,h),g=c.getContext('2d');g.imageSmoothingEnabled=true;g.imageSmoothingQuality='high';g.drawImage(src,0,0,w,h);return c}
+function softBlur(src,passes){
+  const stack=[];let cur=src;
+  for(let i=0;i<passes;i++){cur=resample(cur,Math.max(2,cur.width>>1),Math.max(2,cur.height>>1));stack.push(cur)}
+  for(let i=passes-2;i>=-1;i--){const tgt=i>=0?stack[i]:src;cur=resample(cur,tgt.width,tgt.height)}
+  return cur;
+}
+function gradeThumbnail(c){
+  const W=c.width,H=c.height,g=c.getContext('2d',{willReadFrequently:true});
+  // 1 · Bloom: bright-pass at quarter resolution, blurred by a down/up-sampling pyramid
+  const q=resample(c,W>>2,H>>2),qg=q.getContext('2d',{willReadFrequently:true}),qd=qg.getImageData(0,0,q.width,q.height),b=qd.data;
+  for(let i=0;i<b.length;i+=4){const l=(.2126*b[i]+.7152*b[i+1]+.0722*b[i+2])/255,w=Math.max(0,(l-.4)/.6),k=Math.min(2.2,w*w*2.2);b[i]*=k;b[i+1]*=k;b[i+2]*=k}
+  qg.putImageData(qd,0,0);
+  const bloom=softBlur(q,4);
+  // 2 · Reference blur for unsharp-mask sharpening
+  const bd=resample(resample(c,W>>1,H>>1),W,H).getContext('2d',{willReadFrequently:true}).getImageData(0,0,W,H).data;
+  const img=g.getImageData(0,0,W,H),d=img.data;
+  // 3 · Auto levels from the luminance histogram (protects the charcoal void, caps the gain)
+  const hist=new Uint32Array(256);let n=0;
+  for(let i=0;i<d.length;i+=16){hist[(.2126*d[i]+.7152*d[i+1]+.0722*d[i+2])|0]++;n++}
+  const pct=p=>{let acc=0;const lim=n*p;for(let v=0;v<256;v++){acc+=hist[v];if(acc>=lim)return v}return 255};
+  const lo=Math.min(pct(.004),16)/255,hi=Math.max(pct(.9985),190)/255,gain=Math.min(1.45,1/Math.max(.2,hi-lo));
+  const sc=v=>{v=clamp((v/255-lo)*gain);return v+.22*(v*v*(3-2*v)-v)};   // levels + gentle S-curve
+  for(let i=0;i<d.length;i+=4){
+    let r=sc(d[i]+.55*(d[i]-bd[i])),gg=sc(d[i+1]+.55*(d[i+1]-bd[i+1])),bb=sc(d[i+2]+.55*(d[i+2]-bd[i+2]));
+    // 4 · Vibrance (lifts muted colors most) + extra punch for the crimson and emerald accents
+    const l=.2126*r+.7152*gg+.0722*bb,sat=Math.max(r,gg,bb)-Math.min(r,gg,bb);
+    let vib=.38*(1-sat);
+    if((r>gg*1.35&&r>bb*1.35)||(gg>r*1.25&&gg>bb*1.05))vib+=.14;
+    r=l+(r-l)*(1+vib);gg=l+(gg-l)*(1+vib);bb=l+(bb-l)*(1+vib);
+    // 5 · Split-tone: cool shadows, faintly warm highlights
+    const sh=Math.max(0,.32-l)/.32,hl=Math.max(0,l-.7)/.3;
+    bb+=.018*sh;r+=.012*hl;gg+=.004*hl;
+    d[i]=r*255;d[i+1]=gg*255;d[i+2]=bb*255;
+  }
+  g.putImageData(img,0,0);
+  g.save();
+  g.globalCompositeOperation='screen';g.globalAlpha=.55;g.drawImage(bloom,0,0,W,H);
+  // 6 · Relight: soft spotlight lift on the focal area, then a deeper cinematic vignette
+  g.globalAlpha=1;g.globalCompositeOperation='soft-light';
+  const lift=g.createRadialGradient(W*.5,H*.44,0,W*.5,H*.44,W*.55);
+  lift.addColorStop(0,'rgba(255,255,255,0.28)');lift.addColorStop(1,'rgba(255,255,255,0)');
+  g.fillStyle=lift;g.fillRect(0,0,W,H);
+  g.globalCompositeOperation='source-over';
+  const vig=g.createRadialGradient(W*.5,H*.47,W*.28,W*.5,H*.5,W*.72);
+  vig.addColorStop(0,'rgba(0,0,0,0)');vig.addColorStop(1,'rgba(0,0,0,0.5)');
+  g.fillStyle=vig;g.fillRect(0,0,W,H);
+  g.restore();
+  // 7 · Fine dither so dark gradients never band after compression
+  const fin=g.getImageData(0,0,W,H),f=fin.data;
+  for(let i=0;i<f.length;i+=4){const nz=(Math.random()+Math.random()-1)*2.2;f[i]+=nz;f[i+1]+=nz;f[i+2]+=nz}
+  g.putImageData(fin,0,0);
+}
+async function exportThumbnail(){
+  if(recording)return;
+  const target=Number($('thumbSize').value)||1920,t=Math.min(timeline,DURATION-0.0001);
+  $('thumb').disabled=true;status('Grading thumbnail…');
+  await new Promise(r=>setTimeout(r,30));
+  try{
+    const big=makeCanvas(1920*THUMB_SS,1080*THUMB_SS),bg=big.getContext('2d',{alpha:false});
+    bg.scale(THUMB_SS,THUMB_SS);
+    const prev=ctx;thumbMode=true;ctx=bg;
+    try{renderCanvasFrame(t)}finally{ctx=prev;thumbMode=false}
+    let out=big;
+    if(target<3840){out=resample(big,1920,1080);if(target<1920)out=resample(out,1280,720)}
+    gradeThumbnail(out);
+    const jpg=target<1920,type=jpg?'image/jpeg':'image/png';
+    const blob=await new Promise(res=>out.toBlob(res,type,0.92));
+    if(!blob)throw new Error('the browser could not encode the image');
+    const s=sceneAt(t),tag=s<0?'intro':s>=SCENE_COUNT?'outro':'scene'+String(s+1).padStart(2,'0');
+    downloadBlob(blob,`${FILE_BASE}-thumbnail-${tag}-${out.width}x${out.height}.${jpg?'jpg':'png'}`);
+    status(`Thumbnail saved (${out.width}×${out.height}) · re-rendered, relit, color-graded and sharpened from ${fmt(t)}.`);
+  }catch(e){status('Thumbnail failed: '+e.message)}
+  finally{$('thumb').disabled=recording}
+}
+
+// ---------- Event wiring ----------
+$('prev').onclick=()=>seekScene(-1);
+$('next').onclick=()=>seekScene(1);
+$('play').onclick=togglePlay;
+$('restart').onclick=restartFilm;
+$('export').onclick=exportVideo;
+$('thumb').onclick=exportThumbnail;
+$('volume').oninput=e=>{volume=Number(e.target.value);applyVolume()};
+$('volume').onchange=saveStore;
+$('mute').onclick=()=>{muted=!muted;applyVolume();$('mute').textContent=muted?'🔇':'🔊';$('mute').setAttribute('aria-pressed',String(muted));saveStore()};
+$('studio').onclick=()=>{
+  studioOn=!studioOn;$('studio').setAttribute('aria-pressed',String(studioOn));routeStudio(false);
+  status(studioOn?(studioInfo||'Studio Voice on · applied as soon as audio is loaded.'):'Studio Voice off · original recording.');saveStore();
+};
+$('addEvent').onclick=addSecurityEvent;
+$('musicAmbient').onclick=()=>setMusicMode('ambient');
+$('musicInvestigative').onclick=()=>setMusicMode('investigative');
+$('musicOff').onclick=()=>setMusicMode('off');
+$('musicVolume').oninput=e=>{musicVolume=Number(e.target.value);syncMusicGain()};
+$('musicVolume').onchange=saveStore;
+$('thumbSize').onchange=saveStore;
+
+canvas.onclick=togglePlay;
+canvas.onkeydown=e=>{
+  if(e.code==='Space'||e.code==='Enter'){e.preventDefault();togglePlay()}
+  else if(e.code==='ArrowLeft'){e.preventDefault();seekScene(-1)}
+  else if(e.code==='ArrowRight'){e.preventDefault();seekScene(1)}
+};
+document.addEventListener('keydown',e=>{
+  if(e.defaultPrevented||e.repeat||e.target.isContentEditable||/^(INPUT|SELECT|TEXTAREA|BUTTON|A)$/.test(e.target.tagName)||e.metaKey||e.ctrlKey||e.altKey)return;
+  if(e.code==='Space'||e.code==='Enter'){e.preventDefault();togglePlay()}
+  else if(e.code==='ArrowLeft'||e.code==='ArrowRight'){e.preventDefault();seekScene(e.code==='ArrowLeft'?-1:1)}
+});
+
+const tlTime=e=>{const r=tl.getBoundingClientRect();return Math.max(0,Math.min(DURATION,(e.clientX-r.left)/r.width*DURATION))};
+const markerAt=e=>{const r=tl.getBoundingClientRect(),x=e.clientX-r.left;if(INTRO_DUR>0&&Math.abs(INTRO_DUR/DURATION*r.width-x)<=8)return -2;if(OUTRO_DUR>0&&Math.abs((DURATION-OUTRO_DUR)/DURATION*r.width-x)<=8)return -3;for(let i=1;i<SCENE_COUNT;i++)if(Math.abs(cues[i]/DURATION*r.width-x)<=7)return i;return -1};
+tl.addEventListener('pointerdown',e=>{
+  if(recording)return;
+  tl.setPointerCapture(e.pointerId);
+  dragMarker=markerAt(e);
+  if(dragMarker===-1){scrubbing=true;seekTo(tlTime(e))}
+});
+tl.addEventListener('pointermove',e=>{
+  if(dragMarker===-2){moveIntroEnd(tlTime(e));status(`Intro ends at ${fmt(INTRO_DUR)} · Scene 1 adjusted.`)}
+  else if(dragMarker===-3){moveOutroStart(tlTime(e));status(`Outro starts at ${fmt(DURATION-OUTRO_DUR)} · final scene adjusted.`)}
+  else if(dragMarker>=1){
+    const i=dragMarker;
+    cues[i]=Math.max(cues[i-1]+MIN_SCENE,Math.min(sceneEnd(i)-MIN_SCENE,tlTime(e)));
+    status(`Scene ${i+1} starts at ${fmt(cues[i])}`);
+  }else if(scrubbing)seekTo(tlTime(e));
+  else tl.style.cursor=markerAt(e)!==-1?'ew-resize':'pointer';
+});
+const endPointer=()=>{
+  if(dragMarker===-2){timingChanged();if(isPlaying&&musicMode!=='off')syncMusicPlayback(true);status(`Intro end moved to ${fmt(INTRO_DUR)} · later scenes and audio stay fixed.`)}
+  else if(dragMarker===-3){timingChanged();status(`Outro now starts at ${fmt(DURATION-OUTRO_DUR)} · scene timing saved.`)}
+  else if(dragMarker>=1){timingChanged();status(`Scene ${dragMarker+1} now starts at ${fmt(cues[dragMarker])} · saved.`)}
+  const wasScrubbing=scrubbing;
+  dragMarker=-1;scrubbing=false;
+  if(wasScrubbing){lastWallTime=performance.now()/1000;syncAudio();syncMusicPlayback(true)}
+  saveStore();
+};
+tl.addEventListener('pointerup',endPointer);
+tl.addEventListener('pointercancel',endPointer);
+tl.addEventListener('keydown',e=>{
+  const step=e.shiftKey?5:1;
+  if(e.code==='ArrowLeft'){e.preventDefault();seekTo(timeline-step)}
+  else if(e.code==='ArrowRight'){e.preventDefault();seekTo(timeline+step)}
+  else if(e.code==='PageUp'){e.preventDefault();seekScene(-1)}
+  else if(e.code==='PageDown'){e.preventDefault();seekScene(1)}
+  else if(e.code==='Home'){e.preventDefault();seekTo(0)}
+  else if(e.code==='End'){e.preventDefault();seekTo(DURATION)}
+  else if(e.code==='Space'){e.preventDefault();togglePlay()}
+});
+
+const wfTime=e=>{const r=wf.getBoundingClientRect();return Math.max(0,Math.min(DURATION,(e.clientX-r.left)/r.width*DURATION))};
+const eventMarkerAt=e=>{const r=wf.getBoundingClientRect(),x=e.clientX-r.left;let best=-1,dist=12;securityEvents.forEach((ev,i)=>{const d=Math.abs(ev.start/DURATION*r.width-x);if(d<dist){best=i;dist=d}});return best};
+wf.addEventListener('pointerdown',e=>{
+  if(recording)return;
+  const i=eventMarkerAt(e);
+  if(i>=0){draggingEvent=i;wf.setPointerCapture(e.pointerId);drawWaveform()}
+  else seekTo(wfTime(e));
+});
+wf.addEventListener('pointermove',e=>{
+  if(draggingEvent<0)return;
+  // securityEvents[draggingEvent].start=Math.max(INTRO_DUR,Math.min(DURATION-OUTRO_DUR-EVENT_DURATION,wfTime(e)));
+  securityEvents[draggingEvent].start = Math.max(0, Math.min(DURATION - OUTRO_DUR - EVENT_DURATION, wfTime(e)));
+
+  renderEventList();drawWaveform();renderCanvasFrame(timeline);
+});
+const endEventDrag=()=>{if(draggingEvent>=0){draggingEvent=-1;saveStore();drawWaveform();status('Security event timing updated.')}};
+wf.addEventListener('pointerup',endEventDrag);wf.addEventListener('pointercancel',endEventDrag);
+const stage=$('stage');
+['dragenter','dragover'].forEach(ev=>stage.addEventListener(ev,e=>{e.preventDefault();if(!recording)stage.classList.add('dragging')}));
+['dragleave','drop'].forEach(ev=>stage.addEventListener(ev,e=>{e.preventDefault();stage.classList.remove('dragging')}));
+stage.addEventListener('drop',e=>{const f=e.dataTransfer&&e.dataTransfer.files[0];if(f)loadAudioFile(f)});
+
+// ---------- Export: picture + narration in one file ----------
+function stopRecording(){clearTimeout(recordTimer);if(recorder&&recorder.state==='recording')recorder.stop()}
+async function exportVideo(){
+  if(recording||preparingExport||loadingAudio)return;
+  if(!canvas.captureStream||!window.MediaRecorder){
+    status('Video export is unavailable in this browser.');return;
+  }
+  preparingExport=true;
+  const previousTimeline=timeline, previouslyPlaying=isPlaying;
+  const restorePlayback=()=>{
+    isPlaying=previouslyPlaying; seekTo(previousTimeline); updateTransport();
+  };
+  $('export').disabled=true;setControlsDisabled(true);
+  let chunks=[],videoStream=null,encoderError='';
+  try{
+    const withNarration=audioReady,withAudio=audioReady||securityEvents.length>0||musicMode!=='off';
+    const types=withAudio
+      ?['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4;codecs=avc1,mp4a.40.2','video/mp4','video/webm;codecs=h264,opus','video/webm;codecs=vp9,opus','video/webm']
+      :['video/mp4;codecs=avc1.42E01E','video/mp4;codecs=avc1','video/mp4','video/webm;codecs=h264','video/webm;codecs=vp9','video/webm'];
+    const mime=types.find(v=>MediaRecorder.isTypeSupported(v));
+    if(!mime)throw new Error('No supported video encoder');
+    const ext=mime.startsWith('video/mp4')?'mp4':'webm';
+    videoStream=canvas.captureStream(OUTPUT_FPS);
+    const tracks=[...videoStream.getVideoTracks()];
+    if(withAudio){ensureAudioGraph();await audioCtx.resume();tracks.push(...recordDest.stream.getAudioTracks())}
+    activeStream=new MediaStream(tracks);
+    recorder=new MediaRecorder(activeStream,{mimeType:mime,videoBitsPerSecond:OUTPUT_BITRATE,audioBitsPerSecond:192000});
+    recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
+    recorder.onerror=e=>{encoderError=e.error?.message||'encoder error';stopRecording()};
+    recorder.onstop=()=>{
+      clearTimeout(recordTimer);recording=false;
+      videoStream.getTracks().forEach(tr=>tr.stop());   // keep the narration track alive for the next export
+      $('export').disabled=false;setControlsDisabled(false);
+      if(encoderError)status('Recording failed: '+encoderError);
+      else if(chunks.length){
+        downloadBlob(new Blob(chunks,{type:mime.split(';')[0]}),`${FILE_BASE}.${ext}`);
+        const audioLabel=withNarration?' with narration':securityEvents.length?' with event pings':musicMode!=='off'?' with soundtrack':'';
+        status(`${ext.toUpperCase()} rendered${audioLabel}; download requested.${ext==='webm'?' (This browser cannot record MP4 — convert the WebM if needed.)':''}`);
+      }else status('The encoder produced no frames.');
+      restorePlayback();
+    };
+    voice.pause();
+    timeline=0;pingedEventStarts=new WeakMap();isPlaying=true;syncMusicPlayback(true);updateTransport();renderCanvasFrame(0);
+    $('export').disabled=true;setControlsDisabled(true);
+    preparingExport=false;recording=true;recordStart=performance.now()/1000;lastWallTime=recordStart;
+    recorder.start(1000);
+    syncAudio();
+    status(`Recording a ${DURATION.toFixed(1)}-second ${ext.toUpperCase()}${withNarration?' with narration':securityEvents.length?' with event pings':musicMode!=='off'?' with soundtrack':''} · keep this tab visible…`);
+    recordTimer=setTimeout(()=>{
+      encoderError='Playback did not reach the end of the film in time. Keep the tab visible and retry.';
+      stopRecording();
+    },DURATION*1000+2000);
+  }catch(e){
+    preparingExport=false;recording=false;clearTimeout(recordTimer);restorePlayback();
+    if(videoStream)videoStream.getTracks().forEach(t=>t.stop());
+    $('export').disabled=false;setControlsDisabled(false);status('Export unavailable: '+e.message);
+  }
+}
+
+// ---------- Boot ----------
+setUniformTiming(false);
+const saved=readStore();
+restorePlayerPreferences(saved);
+sessionReady=!(saved&&saved.audioName);
+timingChanged(false);
+if(saved&&!saved.audioName&&Array.isArray(saved.cues)&&saved.cues.length===SCENE_COUNT){
+  try{
+    applyTimings(saved);
+    if(Number.isFinite(Number(saved.timeline)))timeline=clamp(Number(saved.timeline),0,Math.max(0,DURATION-0.001));
+    if(typeof saved.isPlaying==='boolean')isPlaying=saved.isPlaying;
+    lastWallTime=performance.now()/1000;
+    saveStore();
+  }catch(e){}
+}
+renderEventList();drawWaveform();updateMusicButtons();
+if(contentError)status(contentError);
+else if(saved&&saved.audioName)status(`Saved state for “${saved.audioName}” found — restoring when the audio loads.`);
+else status(`${INTRO_DUR>0?'Intro, ':''}${SCENE_COUNT} scenes${OUTRO_DUR>0?', and outro':''}. Narration loads automatically · 🖼 Thumbnail saves the current frame.`);
+updateTransport();
+renderCanvasFrame(timeline);
+const audioPicker=$('audioTrack');
+const libraryAudioFiles=Array.from({length:30},(_,i)=>`au${i+1}.m4a`);
+libraryAudioFiles.forEach(file=>{const option=document.createElement('option');option.value=file;option.textContent=file;audioPicker.append(option)});
+const requestedLibraryAudio=new URLSearchParams(location.search).get('audio');
+const selectedLibraryAudio=libraryAudioFiles.includes(requestedLibraryAudio)?requestedLibraryAudio:libraryAudioFiles[0];
+audioPicker.value=selectedLibraryAudio;
+audioPicker.addEventListener('change',()=>{const url=new URL(location.href);url.searchParams.set('audio',audioPicker.value);location.href=url});
+if(requestedLibraryAudio!==selectedLibraryAudio){const url=new URL(location.href);url.searchParams.set('audio',selectedLibraryAudio);try{history.replaceState(null,'',url)}catch(e){}}
+loadLibraryAudio(selectedLibraryAudio);
+window.requestAnimationFrame(rafLoop);
+window.__docPlayer={get timeline(){return timeline},get cues(){return cues},get DURATION(){return DURATION},get securityEvents(){return securityEvents},seekTo,exportThumbnail,setIntro,fitTiming,sceneAt,_test:{renderCanvasFrame,gradeThumbnail,get INTRO_DUR(){return INTRO_DUR}}};
+})();
+</script>
+<script>
+  if (window.GleanBridge) {
+    window.GleanBridge.postMessage({ actionId: 'export-pdf', type: 'glean-add-menu', metadata: { label: 'Export as PDF', icon: 'export' } });
+    window.GleanBridge.onMessage('action', function (data) { if (data.actionId === 'export-pdf') window.print(); });
+  }
+</script>
+</body>
+</html>
+
+
